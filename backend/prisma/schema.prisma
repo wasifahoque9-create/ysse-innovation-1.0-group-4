@@ -1,0 +1,292 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  student
+  teacher
+  admin
+}
+
+enum Difficulty {
+  easy
+  medium
+  hard
+}
+
+enum QuestionStatus {
+  draft
+  active
+  retired
+}
+
+enum AssessmentType {
+  diagnostic
+  practice
+}
+
+enum SessionStatus {
+  active
+  completed
+  abandoned
+}
+
+enum ConfidenceStatus {
+  not_assessed
+  insufficient_evidence
+  provisional_estimate
+  higher_confidence
+}
+
+enum ResourceType {
+  article
+  worked_example
+  video_link
+  exercise_sheet
+}
+
+enum ResourceStatus {
+  draft
+  reviewed
+  archived
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role     @default(student)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  sessions         AssessmentSession[]
+  masteryStates    StudentMastery[]
+  taughtClasses    TeacherClass[]      @relation("TeacherToClass")
+  classEnrollments ClassEnrollment[]
+  reviewedResources LearningResource[] @relation("ResourceReviewer")
+  auditEvents      AuditEvent[]        @relation("AuditActor")
+
+  @@map("users")
+}
+
+model Course {
+  id         String   @id @default(uuid()) @db.Uuid
+  curriculum String
+  classLevel String   @map("class_level")
+  subject    String
+  board      String
+  language   String   @default("bn-en")
+  title      String
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  concepts    Concept[]
+  questions   Question[]
+  assessments Assessment[]
+  classes     TeacherClass[]
+
+  @@map("courses")
+}
+
+model Concept {
+  id             String  @id @default(uuid()) @db.Uuid
+  courseId       String  @map("course_id") @db.Uuid
+  code           String
+  title          String
+  description    String
+  priorityWeight Float   @default(1.0) @map("priority_weight")
+  active         Boolean @default(true)
+
+  course         Course                @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisites  ConceptPrerequisite[] @relation("ConceptHasPrereq")
+  requiredBy     ConceptPrerequisite[] @relation("PrereqForConcept")
+  questions      QuestionConcept[]
+  masteryStates  StudentMastery[]
+  resources      ResourceConcept[]
+
+  @@unique([courseId, code])
+  @@map("concepts")
+}
+
+model ConceptPrerequisite {
+  id                    String @id @default(uuid()) @db.Uuid
+  conceptId             String @map("concept_id") @db.Uuid
+  prerequisiteConceptId String @map("prerequisite_concept_id") @db.Uuid
+
+  concept             Concept @relation("ConceptHasPrereq", fields: [conceptId], references: [id], onDelete: Cascade)
+  prerequisiteConcept Concept @relation("PrereqForConcept", fields: [prerequisiteConceptId], references: [id], onDelete: Cascade)
+
+  @@unique([conceptId, prerequisiteConceptId])
+  @@map("concept_prerequisites")
+}
+
+model Question {
+  id              String         @id @default(uuid()) @db.Uuid
+  courseId        String         @map("course_id") @db.Uuid
+  stem            String
+  options         Json
+  answerKey       String         @map("answer_key")
+  explanation     String
+  difficulty      Difficulty
+  status          QuestionStatus @default(active)
+  irtA            Float          @default(1.0) @map("irt_a")
+  irtB            Float          @default(0.0) @map("irt_b")
+  parameterSource String         @default("prototype_default") @map("parameter_source")
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  course   Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  concepts QuestionConcept[]
+  attempts Attempt[]
+
+  @@map("questions")
+}
+
+model QuestionConcept {
+  id         String @id @default(uuid()) @db.Uuid
+  questionId String @map("question_id") @db.Uuid
+  conceptId  String @map("concept_id") @db.Uuid
+  weight     Float  @default(1.0)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  concept  Concept  @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, conceptId])
+  @@map("question_concepts")
+}
+
+model Assessment {
+  id       String         @id @default(uuid()) @db.Uuid
+  courseId String         @map("course_id") @db.Uuid
+  title    String
+  type     AssessmentType
+  maxItems Int            @map("max_items")
+  active   Boolean        @default(true)
+
+  course   Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  sessions AssessmentSession[]
+
+  @@map("assessments")
+}
+
+model AssessmentSession {
+  id           String        @id @default(uuid()) @db.Uuid
+  assessmentId String        @map("assessment_id") @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  status       SessionStatus @default(active)
+  startedAt    DateTime      @default(now()) @map("started_at")
+  completedAt  DateTime?     @map("completed_at")
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attempts   Attempt[]
+
+  @@index([userId, status])
+  @@map("assessment_sessions")
+}
+
+model Attempt {
+  id             String   @id @default(uuid()) @db.Uuid
+  sessionId      String   @map("session_id") @db.Uuid
+  questionId     String   @map("question_id") @db.Uuid
+  response       Json
+  isCorrect      Boolean  @map("is_correct")
+  responseTimeMs Int?     @map("response_time_ms")
+  isPossibleSlip Boolean  @default(false) @map("is_possible_slip")
+  submittedAt    DateTime @default(now()) @map("submitted_at")
+
+  session  AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
+  @@map("attempts")
+}
+
+model StudentMastery {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  conceptId        String           @map("concept_id") @db.Uuid
+  pKnown           Float            @default(0.2) @map("p_known")
+  evidenceCount    Int              @default(0) @map("evidence_count")
+  bktParams        Json             @map("bkt_params")
+  confidenceStatus ConfidenceStatus @default(not_assessed) @map("confidence_status")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, conceptId])
+  @@map("student_mastery")
+}
+
+model LearningResource {
+  id         String         @id @default(uuid()) @db.Uuid
+  title      String
+  type       ResourceType
+  bodyOrUrl  String         @map("body_or_url")
+  language   String         @default("bn-en")
+  reviewedBy String?        @map("reviewed_by") @db.Uuid
+  status     ResourceStatus @default(reviewed)
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  reviewer User?             @relation("ResourceReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  concepts ResourceConcept[]
+
+  @@map("learning_resources")
+}
+
+model ResourceConcept {
+  id         String @id @default(uuid()) @db.Uuid
+  resourceId String @map("resource_id") @db.Uuid
+  conceptId  String @map("concept_id") @db.Uuid
+
+  resource LearningResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  concept  Concept          @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@unique([resourceId, conceptId])
+  @@map("resource_concepts")
+}
+
+model TeacherClass {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  teacherId String   @map("teacher_id") @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  teacher     User              @relation("TeacherToClass", fields: [teacherId], references: [id], onDelete: Cascade)
+  course      Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  enrollments ClassEnrollment[]
+
+  @@map("teacher_classes")
+}
+
+model ClassEnrollment {
+  id        String   @id @default(uuid()) @db.Uuid
+  classId   String   @map("class_id") @db.Uuid
+  studentId String   @map("student_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  teacherClass TeacherClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student      User         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, studentId])
+  @@map("class_enrollments")
+}
+
+model AuditEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  action    String
+  target    String
+  metadata  Json?
+  timestamp DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@map("audit_events")
+}
