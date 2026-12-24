@@ -12,7 +12,6 @@ import errorMiddleware from "../../src/middleware/error.middleware";
 const RUN_TAG = `test-auth-${Date.now()}`;
 const STUDENT_EMAIL = `${RUN_TAG}-student@example.test`;
 const TEACHER_EMAIL = `${RUN_TAG}-teacher@example.test`;
-const ADMIN_EMAIL = `${RUN_TAG}-admin@example.test`;
 const DISABLED_EMAIL = `${RUN_TAG}-disabled@example.test`;
 
 const createdUserIds: string[] = [];
@@ -23,16 +22,9 @@ rbacTestApp.use(express.json());
 rbacTestApp.get("/rbac/teacher-only", auth("TEACHER"), (req, res) => {
   res.status(200).json({ success: true, user: req.user });
 });
-rbacTestApp.get("/rbac/admin-only", auth("ADMIN"), (req, res) => {
+rbacTestApp.get("/rbac/student-only", auth("STUDENT"), (req, res) => {
   res.status(200).json({ success: true, user: req.user });
 });
-rbacTestApp.get(
-  "/rbac/teacher-or-admin",
-  auth("TEACHER", "ADMIN"),
-  (req, res) => {
-    res.status(200).json({ success: true, user: req.user });
-  },
-);
 rbacTestApp.use(errorMiddleware);
 
 afterAll(async () => {
@@ -49,8 +41,6 @@ describe("Phase 5 — Authentication & Authorization", () => {
   let studentToken = "";
   let teacherId = "";
   let teacherToken = "";
-  let adminId = "";
-  let adminToken = "";
   let disabledId = "";
 
   describe("POST /api/v1/auth/register", () => {
@@ -268,7 +258,7 @@ describe("Phase 5 — Authentication & Authorization", () => {
   });
 
   describe("Role-Based Authorization (RBAC)", () => {
-    it("enforces STUDENT, TEACHER, and ADMIN boundaries and ignores stale token roles", async () => {
+    it("enforces STUDENT and TEACHER boundaries and ignores stale token roles", async () => {
       const hash = await bcrypt.hash("StrongPassword123!", 10);
 
       const teacher = await prisma.user.create({
@@ -288,24 +278,7 @@ describe("Phase 5 — Authentication & Authorization", () => {
         { expiresIn: "1h" },
       );
 
-      const admin = await prisma.user.create({
-        data: {
-          name: "Test Admin",
-          email: ADMIN_EMAIL,
-          passwordHash: hash,
-          role: "ADMIN",
-          isActive: true,
-        },
-      });
-      adminId = admin.id;
-      createdUserIds.push(adminId);
-      adminToken = jwt.sign(
-        { id: adminId, role: "ADMIN" },
-        config.jwt_secret,
-        { expiresIn: "1h" },
-      );
-
-      // Student denied teacher & admin
+      // Student denied teacher-only, allowed student-only
       expect(
         (
           await request(rbacTestApp)
@@ -316,12 +289,12 @@ describe("Phase 5 — Authentication & Authorization", () => {
       expect(
         (
           await request(rbacTestApp)
-            .get("/rbac/admin-only")
+            .get("/rbac/student-only")
             .set("Authorization", `Bearer ${studentToken}`)
         ).status,
-      ).toBe(403);
+      ).toBe(200);
 
-      // Teacher allowed teacher, denied admin
+      // Teacher allowed teacher-only, denied student-only
       expect(
         (
           await request(rbacTestApp)
@@ -332,35 +305,19 @@ describe("Phase 5 — Authentication & Authorization", () => {
       expect(
         (
           await request(rbacTestApp)
-            .get("/rbac/admin-only")
+            .get("/rbac/student-only")
             .set("Authorization", `Bearer ${teacherToken}`)
         ).status,
       ).toBe(403);
 
-      // Admin allowed admin & teacher-or-admin
-      expect(
-        (
-          await request(rbacTestApp)
-            .get("/rbac/admin-only")
-            .set("Authorization", `Bearer ${adminToken}`)
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await request(rbacTestApp)
-            .get("/rbac/teacher-or-admin")
-            .set("Authorization", `Bearer ${adminToken}`)
-        ).status,
-      ).toBe(200);
-
-      // Token claiming ADMIN for a DB STUDENT cannot bypass DB role check
+      // Token claiming TEACHER for a DB STUDENT cannot bypass DB role check
       const forgedRoleToken = jwt.sign(
-        { id: studentId, role: "ADMIN" },
+        { id: studentId, role: "TEACHER" },
         config.jwt_secret,
         { expiresIn: "1h" },
       );
       const forgedRes = await request(rbacTestApp)
-        .get("/rbac/admin-only")
+        .get("/rbac/teacher-only")
         .set("Authorization", `Bearer ${forgedRoleToken}`);
       expect(forgedRes.status).toBe(403);
     });

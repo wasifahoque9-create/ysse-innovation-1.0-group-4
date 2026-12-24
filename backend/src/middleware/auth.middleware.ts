@@ -7,7 +7,7 @@ import { auth as betterAuthInstance } from "../lib/auth";
 import type { Role } from "../types";
 import { AppError } from "../utils/AppError";
 
-const VALID_ROLES: ReadonlySet<Role> = new Set(["STUDENT", "TEACHER", "ADMIN"]);
+const VALID_ROLES: ReadonlySet<Role> = new Set(["STUDENT", "TEACHER"]);
 
 const isRole = (value: unknown): value is Role =>
   typeof value === "string" && VALID_ROLES.has(value as Role);

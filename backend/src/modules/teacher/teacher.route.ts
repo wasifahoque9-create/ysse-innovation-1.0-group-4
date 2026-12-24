@@ -10,17 +10,17 @@ import {
 
 const router = Router();
 
-router.get("/overview", auth("TEACHER", "ADMIN"), getOverview);
-router.get("/resources/pending", auth("TEACHER", "ADMIN"), getPendingResources);
-router.get("/resources/:resourceId", auth("TEACHER", "ADMIN"), getResourceDetails);
+router.get("/overview", auth("TEACHER"), getOverview);
+router.get("/resources/pending", auth("TEACHER"), getPendingResources);
+router.get("/resources/:resourceId", auth("TEACHER"), getResourceDetails);
 router.patch(
   "/resources/:resourceId/approve",
-  auth("TEACHER", "ADMIN"),
+  auth("TEACHER"),
   approveTeacherResource,
 );
 router.patch(
   "/resources/:resourceId/reject",
-  auth("TEACHER", "ADMIN"),
+  auth("TEACHER"),
   rejectTeacherResource,
 );
 

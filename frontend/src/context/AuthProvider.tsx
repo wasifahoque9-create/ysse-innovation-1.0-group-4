@@ -36,8 +36,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 function mapSessionUser(raw: Record<string, unknown>): UserDto {
   const roleValue = raw.role
-  const role: UserRole =
-    roleValue === 'TEACHER' || roleValue === 'ADMIN' ? roleValue : 'STUDENT'
+  const role: UserRole = roleValue === 'TEACHER' ? 'TEACHER' : 'STUDENT'
 
   return {
     id: String(raw.id ?? ''),

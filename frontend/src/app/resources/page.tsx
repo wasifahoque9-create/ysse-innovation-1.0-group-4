@@ -56,7 +56,7 @@ export default function ResourcesPage() {
   }, [selectedCourseId])
 
   return (
-    <ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}>
+    <ProtectedRoute allowedRoles={['STUDENT', 'TEACHER']}>
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <PageHeader
           eyebrow="Study Library"

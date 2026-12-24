@@ -53,7 +53,7 @@ export default function TeacherDashboardPage() {
   }, [])
 
   useEffect(() => {
-    if (!user || (user.role !== 'TEACHER' && user.role !== 'ADMIN')) return
+    if (!user || user.role !== 'TEACHER') return
     let active = true
     Promise.all([teacherApi.overview(), teacherApi.pendingResources()])
       .then(([overviewRes, pendingRes]) => {
@@ -141,7 +141,7 @@ export default function TeacherDashboardPage() {
   }
 
   return (
-    <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']}>
+    <ProtectedRoute allowedRoles={['TEACHER']}>
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <PageHeader
           eyebrow="Teacher Workspace"
