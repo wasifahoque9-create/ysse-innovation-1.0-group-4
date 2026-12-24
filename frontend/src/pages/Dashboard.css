@@ -1,9 +1,4 @@
 
-/* =========================================================
-   LEARNX INTELLIGENCE — STUDENT DASHBOARD
-   Clean Premium SaaS | Responsive
-========================================================= */
-
 .lx-dashboard {
   --lx-primary: #07565b;
   --lx-primary-dark: #063e43;
@@ -57,9 +52,9 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: #fff;
-  border-right: 1px solid var(--lx-border);
-  color: var(--lx-text);
+  background: linear-gradient(180deg, #073f43 0%, #06383c 100%);
+  border-right: 1px solid #164f50;
+  color: #ffffff;
 }
 
 .lx-brand {
@@ -67,7 +62,7 @@
   align-items: center;
   gap: 12px;
   margin: 0 0 25px 5px;
-  color: var(--lx-primary);
+  color: #ffffff;
   text-decoration: none;
 }
 
@@ -85,19 +80,26 @@
   height: 43px;
   border-radius: 14px;
   font-size: 23px;
-  box-shadow: 0 7px 17px #07565b30;
+  box-shadow: 0 7px 17px #001f203d;
+  transition: transform .25s ease, box-shadow .25s ease;
+}
+
+.lx-brand-mark:hover {
+  transform: translateY(-3px) rotate(-4deg);
+  box-shadow: 0 10px 22px #001f2055;
 }
 
 .lx-brand strong {
   display: block;
   font-size: 21px;
   letter-spacing: -.8px;
+  color: #ffffff;
 }
 
 .lx-brand small {
   display: block;
   margin-top: 2px;
-  color: var(--lx-muted);
+  color: #a9c8c5;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 2.2px;
@@ -109,23 +111,24 @@
   gap: 5px;
   margin: 0 0 28px 5px;
   padding: 0;
-  color: #718487;
+  color: #b0c9c6;
   background: transparent;
   border: 0;
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
-  transition: color .2s ease;
+  transition: color .2s ease, transform .2s ease;
 }
 
 .lx-back-home:hover {
-  color: var(--lx-primary);
+  color: #ffffff;
+  transform: translateX(3px);
 }
 
 .lx-sidebar-label {
   padding: 0 11px;
   margin-bottom: 13px;
-  color: #829596;
+  color: #83aaa6;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 1.5px;
@@ -143,28 +146,34 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 11px;
   background: transparent;
-  color: #526b6d;
+  color: #c1d5d2;
   text-decoration: none;
   text-align: left;
   font-size: 13px;
   font-weight: 600;
-  transition: .2s ease;
+  transition: color .22s ease, background .22s ease, border-color .22s ease, transform .22s ease, box-shadow .22s ease;
 }
 
 .lx-nav-item:hover {
-  color: var(--lx-primary);
-  background: #edf5f3;
+  color: #ffffff;
+  background: #ffffff12;
+  border-color: #ffffff18;
   transform: translateX(3px);
 }
 
 .lx-nav-item.active {
-  color: var(--lx-primary);
-  background: #e5f1ef;
+  color: #ffffff;
+  background: linear-gradient(100deg, #0b7776, #096462);
+  border-color: #ffffff1c;
   font-weight: 750;
-  box-shadow: inset 3px 0 var(--lx-primary);
+  box-shadow: inset 3px 0 #e6b65f, 0 5px 15px #001f202e;
+}
+
+.lx-nav-item.active:hover {
+  background: linear-gradient(100deg, #0d8582, #0a706d);
 }
 
 .lx-nav-icon {
@@ -172,6 +181,11 @@
   color: inherit;
   text-align: center;
   font-size: 18px;
+  transition: transform .22s ease;
+}
+
+.lx-nav-item:hover .lx-nav-icon {
+  transform: scale(1.1);
 }
 
 .lx-nav-dot {
@@ -179,7 +193,8 @@
   height: 7px;
   margin-left: auto;
   border-radius: 50%;
-  background: var(--lx-accent);
+  background: #e6b65f;
+  box-shadow: 0 0 9px #e6b65f80;
 }
 
 .lx-sidebar-bottom {
@@ -191,9 +206,16 @@
 .lx-help-card {
   padding: 18px 15px;
   margin-bottom: 14px;
-  border: 1px solid #e0ebe7;
+  border: 1px solid #ffffff20;
   border-radius: 15px;
-  background: linear-gradient(140deg, #eaf5f1, #f5f8ed);
+  background: linear-gradient(140deg, #ffffff12, #ffffff08);
+  transition: border-color .25s ease, background .25s ease, transform .25s ease;
+}
+
+.lx-help-card:hover {
+  border-color: #ffffff3b;
+  background: linear-gradient(140deg, #ffffff1c, #ffffff0c);
+  transform: translateY(-2px);
 }
 
 .lx-help-icon {
@@ -203,30 +225,31 @@
   display: grid;
   place-items: center;
   border-radius: 9px;
-  color: #94691e;
-  background: #fff0cf;
+  color: #f1c46f;
+  background: #e6a94e20;
 }
 
 .lx-help-card strong {
   display: block;
-  color: var(--lx-text);
+  color: #ffffff;
   font-size: 13px;
 }
 
 .lx-help-card p {
   margin: 7px 0 0;
-  color: #657c7c;
+  color: #b5ceca;
   font-size: 11px;
   line-height: 1.6;
 }
 
 .lx-logout {
-  color: #b45f58;
+  color: #f0aaa2;
 }
 
 .lx-logout:hover {
-  color: #a3433c;
-  background: #fff0ed;
+  color: #ffffff;
+  background: #bd5b5225;
+  border-color: #e58b8025;
 }
 
 /* MAIN & TOPBAR */

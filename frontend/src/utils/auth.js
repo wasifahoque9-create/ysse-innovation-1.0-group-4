@@ -1,10 +1,30 @@
-﻿const USERS_KEY = 'learnx_demo_users'
+﻿
+const USERS_KEY = 'learnx_demo_users'
 const SESSION_KEY = 'learnx_demo_session'
 
-export function registerUser({ name, email, password }) {
-  const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]')
+function getStoredUsers() {
+  try {
+    return JSON.parse(localStorage.getItem(USERS_KEY) || '[]')
+  } catch {
+    return []
+  }
+}
 
+export function registerUser({
+  name,
+  email,
+  password,
+  role = 'student',
+}) {
+  const users = getStoredUsers()
+
+  const normalizedName = name.trim()
   const normalizedEmail = email.trim().toLowerCase()
+  const normalizedRole = role === 'teacher' ? 'teacher' : 'student'
+
+  if (!normalizedName || !normalizedEmail || !password) {
+    throw new Error('Please complete all required fields.')
+  }
 
   const existingUser = users.find(
     (user) => user.email === normalizedEmail,
@@ -16,28 +36,33 @@ export function registerUser({ name, email, password }) {
 
   const newUser = {
     id: crypto.randomUUID(),
-    name: name.trim(),
+    name: normalizedName,
     email: normalizedEmail,
     password,
+    role: normalizedRole,
     createdAt: new Date().toISOString(),
   }
 
   users.push(newUser)
+
   localStorage.setItem(USERS_KEY, JSON.stringify(users))
 
   return {
     id: newUser.id,
     name: newUser.name,
     email: newUser.email,
+    role: newUser.role,
   }
 }
 
 export function loginUser({ email, password }) {
-  const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]')
+  const users = getStoredUsers()
+
+  const normalizedEmail = email.trim().toLowerCase()
 
   const user = users.find(
     (item) =>
-      item.email === email.trim().toLowerCase() &&
+      item.email === normalizedEmail &&
       item.password === password,
   )
 
@@ -49,6 +74,7 @@ export function loginUser({ email, password }) {
     id: user.id,
     name: user.name,
     email: user.email,
+    role: user.role === 'teacher' ? 'teacher' : 'student',
   }
 
   localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser))
@@ -58,7 +84,16 @@ export function loginUser({ email, password }) {
 
 export function getCurrentUser() {
   try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
+    const user = JSON.parse(
+      localStorage.getItem(SESSION_KEY) || 'null',
+    )
+
+    if (!user) return null
+
+    return {
+      ...user,
+      role: user.role === 'teacher' ? 'teacher' : 'student',
+    }
   } catch {
     return null
   }

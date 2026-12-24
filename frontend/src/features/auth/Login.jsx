@@ -1,10 +1,19 @@
+
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import loginIllustration from '../../assets/login-security-3d.png'
+import { loginUser } from '../../utils/auth'
 
 function Login() {
+  const navigate = useNavigate()
+  const location = useLocation()
+
   const [showPassword, setShowPassword] = useState(false)
-  const [form, setForm] = useState({ email: '', password: '', remember: true })
+  const [form, setForm] = useState({
+    email: location.state?.email || '',
+    password: '',
+    remember: true,
+  })
   const [error, setError] = useState('')
 
   const update = (event) => {
@@ -20,14 +29,27 @@ function Login() {
 
   const handleSubmit = (event) => {
     event.preventDefault()
+    setError('')
 
     if (!form.email.trim() || !form.password) {
       setError('Please enter your email address and password.')
       return
     }
 
-    // Connect this handler to the backend login API when authentication is ready.
-    setError('Login is not connected yet. Your form is ready for backend integration.')
+    try {
+      const user = loginUser({
+        email: form.email,
+        password: form.password,
+      })
+
+      if (user.role === 'teacher') {
+        navigate('/teacher/dashboard', { replace: true })
+      } else {
+        navigate('/dashboard', { replace: true })
+      }
+    } catch (err) {
+      setError(err.message || 'Login failed. Please try again.')
+    }
   }
 
   return (
@@ -92,6 +114,12 @@ function Login() {
             <p>Your next learning milestone is waiting.</p>
           </div>
 
+          {location.state?.registered && (
+            <p className="auth-message" role="status">
+              Account created successfully! Please sign in.
+            </p>
+          )}
+
           <form className="auth-form" onSubmit={handleSubmit}>
             <label htmlFor="login-email">Email address</label>
 
@@ -145,7 +173,7 @@ function Login() {
             </label>
 
             {error && (
-              <p className="auth-message" role="status">
+              <p className="auth-message" role="alert">
                 {error}
               </p>
             )}
