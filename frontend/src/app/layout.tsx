@@ -1,9 +1,13 @@
+
 import type { ReactNode } from 'react'
 import type { Metadata } from 'next'
-import { Plus_Jakarta_Sans, Space_Grotesk, JetBrains_Mono } from 'next/font/google'
-import Navbar from '@/components/layout/Navbar'
-import Footer from '@/components/layout/Footer'
+import {
+  Plus_Jakarta_Sans,
+  Space_Grotesk,
+  JetBrains_Mono,
+} from 'next/font/google'
 import { AuthProvider } from '@/context/AuthProvider'
+import ConditionalSiteLayout from '@/components/layout/ConditionalSiteLayout'
 import './globals.css'
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -40,13 +44,11 @@ export default function RootLayout({
       lang="en"
       className={`${plusJakarta.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-background text-foreground selection:bg-teal-200 selection:text-teal-950">
+      <body className="min-h-screen flex flex-col bg-background text-foreground selection:bg-teal-200 selection:text-teal-950">
         <AuthProvider>
-          <div className="flex min-h-screen flex-col">
-            <Navbar />
-            <main className="flex-1">{children}</main>
-            <Footer />
-          </div>
+          <ConditionalSiteLayout>
+            {children}
+          </ConditionalSiteLayout>
         </AuthProvider>
       </body>
     </html>
