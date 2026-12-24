@@ -1,6 +1,6 @@
 import type { ConfidenceStatus, ResourceType } from "@prisma/client";
 import { prisma } from "../../db";
-import { DEFAULT_BKT_PARAMETERS } from "../../intelligence/bkt";
+import { DEFAULT_BKT_PARAMS } from "../../engine";
 import { AppError } from "../../utils/AppError";
 
 export interface RecommendationDto {
@@ -109,7 +109,7 @@ export const getStudentRecommendations = async (
       const m = masteryMap.get(c.id);
       return {
         ...c,
-        pKnown: m?.pKnown ?? DEFAULT_BKT_PARAMETERS.pKnown,
+        pKnown: m?.pKnown ?? DEFAULT_BKT_PARAMS.probMastery,
         attemptCount: m?.attemptCount ?? 0,
         confidenceStatus: (m?.confidenceStatus ??
           "NOT_ASSESSED") as ConfidenceStatus,

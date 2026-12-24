@@ -7,13 +7,17 @@ import type {
   SessionStatus,
 } from "@prisma/client";
 import { prisma } from "../../db";
-import { selectNextAdaptiveQuestion } from "../../intelligence/adaptiveSelector";
 import {
-  DEFAULT_BKT_PARAMETERS,
-  getBktEvidenceStatus,
-  updateBkt,
-  type BktParameters,
-} from "../../intelligence/bkt";
+  DEFAULT_BKT_PARAMS,
+  detectKnowledgeGaps,
+  initializeBKTKnowledge,
+  selectNextQuestion,
+  toPrismaQuestionType,
+  updateStudentKnowledge,
+  type BKTModel,
+  type DifficultyLevel,
+  type StudentKnowledge,
+} from "../../engine";
 import { AppError } from "../../utils/AppError";
 import type { SubmitAnswerBody } from "./sessions.validation";
 
@@ -79,28 +83,57 @@ const toQuestionDto = (question: {
   conceptIds: question.concepts.map((c) => c.conceptId),
 });
 
-const parseBktParams = (raw: unknown): BktParameters => {
+const parseBktModel = (raw: unknown, fallbackMastery: number): BKTModel => {
   if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
     const obj = raw as Record<string, unknown>;
-    if (
-      typeof obj.pKnown === "number" &&
-      typeof obj.pLearn === "number" &&
-      typeof obj.pSlip === "number" &&
-      typeof obj.pGuess === "number"
-    ) {
-      return {
-        pKnown: obj.pKnown,
-        pLearn: obj.pLearn,
-        pSlip: obj.pSlip,
-        pGuess: obj.pGuess,
-        parameterSource:
-          typeof obj.parameterSource === "string"
-            ? obj.parameterSource
-            : DEFAULT_BKT_PARAMETERS.parameterSource,
-      };
-    }
+    const pKnown =
+      typeof obj.probMastery === "number"
+        ? obj.probMastery
+        : typeof obj.pKnown === "number"
+          ? obj.pKnown
+          : fallbackMastery;
+    const pLearn =
+      typeof obj.probTransit === "number"
+        ? obj.probTransit
+        : typeof obj.pLearn === "number"
+          ? obj.pLearn
+          : DEFAULT_BKT_PARAMS.probTransit;
+    const pSlip =
+      typeof obj.probSlip === "number"
+        ? obj.probSlip
+        : typeof obj.pSlip === "number"
+          ? obj.pSlip
+          : DEFAULT_BKT_PARAMS.probSlip;
+    const pGuess =
+      typeof obj.probGuess === "number"
+        ? obj.probGuess
+        : typeof obj.pGuess === "number"
+          ? obj.pGuess
+          : DEFAULT_BKT_PARAMS.probGuess;
+
+    return {
+      probMastery: pKnown,
+      probTransit: pLearn,
+      probSlip: pSlip,
+      probGuess: pGuess,
+    };
   }
-  return { ...DEFAULT_BKT_PARAMETERS };
+  return {
+    ...DEFAULT_BKT_PARAMS,
+    probMastery: fallbackMastery,
+  };
+};
+
+const toConfidenceStatus = (attemptCount: number): ConfidenceStatus => {
+  if (attemptCount <= 0) return "NOT_ASSESSED";
+  if (attemptCount <= 2) return "INSUFFICIENT_EVIDENCE";
+  return "PROVISIONAL_ESTIMATE";
+};
+
+const preferredDifficultyFromMastery = (pKnown: number): DifficultyLevel => {
+  if (pKnown < 0.45) return "EASY";
+  if (pKnown <= 0.75) return "MEDIUM";
+  return "HARD";
 };
 
 /**
@@ -285,41 +318,72 @@ export const getNextQuestionForSession = async (
       masteryRows.map((m) => [m.conceptId, m]),
     );
 
-    // Cold-start safe: concepts without a StudentMastery row use DEFAULT_BKT_PARAMETERS.pKnown (0.20)
-    // and attemptCount = 0. No calibrated theta is fabricated, so selector uses mastery-based difficulty.
-    const selection = selectNextAdaptiveQuestion({
-      courseId,
-      questions: courseQuestions.map((q) => ({
-        id: q.id,
-        courseId: q.courseId,
-        status: q.status,
-        difficulty: q.difficulty,
-        conceptIds: q.concepts.map((c) => c.conceptId),
-        irtA: q.irtA,
-        irtB: q.irtB,
-        parameterSource: q.parameterSource,
-      })),
-      conceptMasteries: concepts.map((c) => {
-        const m = masteryByConcept.get(c.id);
-        return {
-          conceptId: c.id,
-          pKnown: m?.pKnown ?? DEFAULT_BKT_PARAMETERS.pKnown,
-          attemptCount: m?.attemptCount ?? 0,
-          priorityWeight: c.priorityWeight,
-        };
-      }),
-      attemptedQuestionIds: attemptedIds,
-      currentAttemptCount: attemptedIds.length,
-      maxItems: session.assessment.maxItems,
-      estimatedAbilityTheta: null,
+    const knowledgeStates: StudentKnowledge[] = concepts.map((c) => {
+      const m = masteryByConcept.get(c.id);
+      const attempts = m?.attemptCount ?? 0;
+      return initializeBKTKnowledge({
+        studentId: userId,
+        conceptId: c.id,
+        previousKnowledge: m
+          ? {
+              studentId: userId,
+              conceptId: c.id,
+              bktModel: {
+                ...DEFAULT_BKT_PARAMS,
+                probMastery: m.pKnown,
+              },
+              totalAttempts: attempts,
+              correctAttempts: 0,
+              updatedAt: new Date(),
+            }
+          : undefined,
+      });
     });
 
-    if (selection.completed || !selection.selectedQuestionId) {
+    const knowledgeGaps = detectKnowledgeGaps(
+      knowledgeStates,
+      concepts.map((c) => c.id),
+    );
+
+    const evidenced = knowledgeGaps.filter(
+      (g) => g.evidenceCount > 0 && g.masteryProbability !== null,
+    );
+    const meanMastery =
+      evidenced.length > 0
+        ? evidenced.reduce((s, g) => s + (g.masteryProbability ?? 0), 0) /
+          evidenced.length
+        : DEFAULT_BKT_PARAMS.probMastery;
+
+    const preferredDifficulty = preferredDifficultyFromMastery(meanMastery);
+
+    // Cold-start safe canonical selector from src/engine/ (no uncalibrated IRT ranking).
+    const selection = selectNextQuestion({
+      questions: courseQuestions.map((q) => ({
+        id: q.id,
+        type: q.questionType,
+        difficulty: q.difficulty,
+        status: q.status,
+        conceptMappings: q.concepts.map((c) => ({
+          conceptId: c.conceptId,
+          weight: 1,
+        })),
+      })),
+      concepts: concepts.map((c) => ({
+        id: c.id,
+        name: c.id,
+        prerequisiteIds: [],
+      })),
+      knowledgeGaps,
+      preferredDifficulty,
+      attemptedQuestionIds: attemptedIds,
+    });
+
+    if (!selection.selectedQuestion) {
       throw new AppError(409, "No eligible questions remain for this session");
     }
 
     const nextQuestion = courseQuestions.find(
-      (q) => q.id === selection.selectedQuestionId,
+      (q) => q.id === selection.selectedQuestion?.id,
     );
 
     if (!nextQuestion) {
@@ -412,6 +476,9 @@ export const submitAnswerForSession = async (
       throw new AppError(409, "Question is no longer eligible for this session");
     }
 
+    // Enforce canonical Prisma QuestionType boundary guard before grading/persistence.
+    toPrismaQuestionType(question.questionType);
+
     if (question.questionType !== "MCQ") {
       throw new AppError(
         400,
@@ -477,7 +544,7 @@ export const submitAnswerForSession = async (
       },
     });
 
-    // Update BKT mastery for every concept mapped to this question in the same transaction
+    // Update BKT mastery using canonical src/engine/ BKT modules in the same transaction
     const masteryUpdates: MasteryUpdateDto[] = [];
 
     for (const qc of question.concepts) {
@@ -487,36 +554,56 @@ export const submitAnswerForSession = async (
         },
       });
 
-      const priorKnown = existingMastery?.pKnown ?? DEFAULT_BKT_PARAMETERS.pKnown;
-      const bktParams = parseBktParams(existingMastery?.bktParams);
-      const bktResult = updateBkt(priorKnown, isCorrect, bktParams);
+      const priorKnown = existingMastery?.pKnown ?? DEFAULT_BKT_PARAMS.probMastery;
+      const bktModel = parseBktModel(existingMastery?.bktParams, priorKnown);
+      const currentKnowledge = initializeBKTKnowledge({
+        studentId: userId,
+        conceptId: qc.conceptId,
+        previousKnowledge: existingMastery
+          ? {
+              studentId: userId,
+              conceptId: qc.conceptId,
+              bktModel,
+              totalAttempts: existingMastery.attemptCount,
+              correctAttempts: 0,
+              updatedAt: existingMastery.lastUpdatedAt,
+            }
+          : undefined,
+      });
 
-      const nextConceptAttemptCount = (existingMastery?.attemptCount ?? 0) + 1;
-      const confidenceStatus = getBktEvidenceStatus(nextConceptAttemptCount);
+      const updatedKnowledge = updateStudentKnowledge(
+        currentKnowledge,
+        isCorrect,
+        attempt.submittedAt,
+      );
+
+      const nextConceptAttemptCount = updatedKnowledge.totalAttempts;
+      const confidenceStatus = toConfidenceStatus(nextConceptAttemptCount);
+      const persistedParams = {
+        pKnown: updatedKnowledge.bktModel.probMastery,
+        pLearn: updatedKnowledge.bktModel.probTransit,
+        pSlip: updatedKnowledge.bktModel.probSlip,
+        pGuess: updatedKnowledge.bktModel.probGuess,
+        parameterSource: "prototype_default",
+      };
 
       const savedMastery = await tx.studentMastery.upsert({
         where: {
           userId_conceptId: { userId, conceptId: qc.conceptId },
         },
         update: {
-          pKnown: bktResult.nextKnown,
+          pKnown: updatedKnowledge.bktModel.probMastery,
           attemptCount: nextConceptAttemptCount,
           confidenceStatus,
-          bktParams: {
-            ...bktParams,
-            pKnown: bktResult.nextKnown,
-          } as unknown as Prisma.InputJsonValue,
+          bktParams: persistedParams as unknown as Prisma.InputJsonValue,
         },
         create: {
           userId,
           conceptId: qc.conceptId,
-          pKnown: bktResult.nextKnown,
+          pKnown: updatedKnowledge.bktModel.probMastery,
           attemptCount: nextConceptAttemptCount,
           confidenceStatus,
-          bktParams: {
-            ...bktParams,
-            pKnown: bktResult.nextKnown,
-          } as unknown as Prisma.InputJsonValue,
+          bktParams: persistedParams as unknown as Prisma.InputJsonValue,
         },
       });
 
@@ -524,11 +611,11 @@ export const submitAnswerForSession = async (
         conceptId: qc.conceptId,
         code: qc.concept.code,
         title: qc.concept.title,
-        priorKnown: bktResult.priorKnown,
+        priorKnown: currentKnowledge.bktModel.probMastery,
         nextKnown: savedMastery.pKnown,
         attemptCount: savedMastery.attemptCount,
         confidenceStatus: savedMastery.confidenceStatus,
-        parameterSource: bktResult.parameterSource,
+        parameterSource: "prototype_default",
       });
     }
 

@@ -379,8 +379,9 @@ describe("Phase 8 — Recommendations, Resources, Teacher Review & Prediction Ba
       expect(p1.body.data.prediction.predictedNormalizedScore).toBeNull();
 
       // Add 2 more COMPLETED sessions (scores 0/2 and 1/2) -> total 3 completed
-      // Chronological normalized: [0.5 (w=1), 0.0 (w=2), 0.5 (w=3)]
-      // Weighted avg = (0.5 + 0 + 1.5) / 6 = 2.0 / 6 = 0.3333
+      // Chronological normalized: [0.5, 0.0, 0.5]
+      // Canonical src/engine exponential recency decay (0.85):
+      // w = [0.85^2=0.7225, 0.85, 1.0], weighted avg = (0.36125 + 0 + 0.5) / 2.5725 = 0.3348
       const s2 = await prisma.assessmentSession.create({
         data: {
           assessmentId,
@@ -426,7 +427,7 @@ describe("Phase 8 — Recommendations, Resources, Teacher Review & Prediction Ba
       expect(p3.body.data.prediction.evidenceStatus).toBe("PROVISIONAL");
       expect(p3.body.data.prediction.recordCount).toBe(3);
       expect(p3.body.data.prediction.predictedNormalizedScore).toBeCloseTo(
-        0.3333,
+        0.3348,
         4,
       );
 

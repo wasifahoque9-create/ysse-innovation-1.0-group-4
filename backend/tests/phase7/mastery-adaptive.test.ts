@@ -254,7 +254,8 @@ describe("Phase 7 — BKT Mastery Integration, Adaptive Selection & Mastery API"
     expect(next1.body.data.question.id).toBe(qEasyId);
     expect(next1.body.data.question.difficulty).toBe("EASY");
 
-    // Submit correct answer -> updates BOTH c1 and c2 from 0.20 -> ~0.5765, attemptCount = 1
+    // Submit correct answer -> updates BOTH c1 and c2 using canonical src/engine BKT
+    // (probMastery=0.2, probSlip=0.1, probGuess=0.2, probTransit=0.15 => 0.6000)
     const sub1 = await request(app)
       .post(`/api/v1/sessions/${sessionId}/answers`)
       .set("Authorization", `Bearer ${studentToken}`)
@@ -264,12 +265,12 @@ describe("Phase 7 — BKT Mastery Integration, Adaptive Selection & Mastery API"
     expect(sub1.body.data.masteryUpdates).toHaveLength(2);
     for (const m of sub1.body.data.masteryUpdates) {
       expect(m.priorKnown).toBeCloseTo(0.2, 6);
-      expect(m.nextKnown).toBeCloseTo(9 / 17 + (8 / 17) * 0.1, 6);
+      expect(m.nextKnown).toBeCloseTo(9 / 17 + (8 / 17) * 0.15, 6);
       expect(m.attemptCount).toBe(1);
       expect(m.confidenceStatus).toBe("INSUFFICIENT_EVIDENCE");
     }
 
-    // 2. Now c1 pKnown ~ 0.5765 (0.45..0.75) -> adaptive selector chooses MEDIUM
+    // 2. Now c1 pKnown = 0.60 (0.45..0.75) -> adaptive selector chooses MEDIUM
     const next2 = await request(app)
       .get(`/api/v1/sessions/${sessionId}/next-question`)
       .set("Authorization", `Bearer ${studentToken}`);

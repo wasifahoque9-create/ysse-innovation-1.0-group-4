@@ -1,6 +1,6 @@
 import type { ConfidenceStatus } from "@prisma/client";
 import { prisma } from "../../db";
-import { DEFAULT_BKT_PARAMETERS } from "../../intelligence/bkt";
+import { DEFAULT_BKT_PARAMS } from "../../engine";
 import { AppError } from "../../utils/AppError";
 
 export interface StudentConceptMasteryDto {
@@ -76,11 +76,11 @@ export const getStudentMasteryList = async (
       code: c.code,
       title: c.title,
       orderIndex: c.orderIndex,
-      pKnown: m?.pKnown ?? DEFAULT_BKT_PARAMETERS.pKnown,
+      pKnown: m?.pKnown ?? DEFAULT_BKT_PARAMS.probMastery,
       attemptCount,
       confidenceStatus,
       isInsufficientEvidence: attemptCount < 3,
-      parameterSource: DEFAULT_BKT_PARAMETERS.parameterSource,
+      parameterSource: "prototype_default",
       lastUpdatedAt: m?.lastUpdatedAt ?? null,
     };
   });
