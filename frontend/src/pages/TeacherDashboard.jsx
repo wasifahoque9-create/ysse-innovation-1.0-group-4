@@ -20,15 +20,40 @@ const concepts = [
   { name: 'Number Systems', mastery: 43, evidence: 19 },
 ]
 
-const weeklyData = [
-  { day: 'Mon', value: 42 },
-  { day: 'Tue', value: 56 },
-  { day: 'Wed', value: 49 },
-  { day: 'Thu', value: 68 },
-  { day: 'Fri', value: 61 },
-  { day: 'Sat', value: 78 },
-  { day: 'Sun', value: 86 },
+// Illustrative activity data for the last 90 days.
+const activityDays = Array.from({ length: 90 }, (_, index) => {
+  const date = new Date()
+  date.setHours(0, 0, 0, 0)
+  date.setDate(date.getDate() - (89 - index))
+
+  const value = Math.max(
+    12,
+    Math.min(
+      96,
+      35 +
+        ((index * 13) % 52) +
+        Math.round(Math.sin(index * 0.7) * 8),
+    ),
+  )
+
+  return {
+    date,
+    key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
+    value,
+  }
+})
+
+const activityRanges = [
+  { label: '7 Days', value: 7 },
+  { label: '15 Days', value: 15 },
+  { label: '30 Days', value: 30 },
 ]
+
+const formatActivityDate = (date) =>
+  date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+  })
 
 const initialRecommendations = [
   {
@@ -57,6 +82,184 @@ const initialRecommendations = [
   },
 ]
 
+function ActivityLineChart({ days, range }) {
+  const chartWidth = 720
+  const chartHeight = 245
+  const left = 45
+  const right = 690
+  const top = 20
+  const bottom = 180
+
+  const points = days.map((item, index) => {
+    const x =
+      days.length === 1
+        ? (left + right) / 2
+        : left + (index / (days.length - 1)) * (right - left)
+
+    const y = bottom - (item.value / 100) * (bottom - top)
+
+    return {
+      ...item,
+      x,
+      y,
+    }
+  })
+
+  const linePath = points
+    .map((point, index) =>
+      `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`,
+    )
+    .join(' ')
+
+  const areaPath =
+    points.length > 0
+      ? `${linePath} L ${points[points.length - 1].x} ${bottom} L ${points[0].x} ${bottom} Z`
+      : ''
+
+  const lastPoint = points[points.length - 1]
+
+  const labelInterval =
+    range === 7 ? 1 : range === 15 ? 3 : 5
+
+  const labelIndexes = []
+
+  for (let i = 0; i < days.length; i += labelInterval) {
+    labelIndexes.push(i)
+  }
+
+  if (
+    days.length > 0 &&
+    labelIndexes[labelIndexes.length - 1] !== days.length - 1
+  ) {
+    labelIndexes.push(days.length - 1)
+  }
+
+  return (
+    <div className="teacher-line-chart">
+      <svg
+        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+        className="teacher-line-chart-svg"
+        role="img"
+        aria-label={`${range} day class activity trend line chart`}
+      >
+        <defs>
+          <linearGradient
+            id="activityAreaGradient"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2="1"
+          >
+            <stop offset="0%" stopColor="#0d9182" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#0d9182" stopOpacity="0.01" />
+          </linearGradient>
+        </defs>
+
+        {/* Horizontal grid lines and Y-axis labels */}
+        {[0, 25, 50, 75, 100].map((value) => {
+          const y = bottom - (value / 100) * (bottom - top)
+
+          return (
+            <g key={value}>
+              <line
+                x1={left}
+                y1={y}
+                x2={right}
+                y2={y}
+                stroke="#e8efed"
+                strokeWidth="1"
+                strokeDasharray="4 5"
+              />
+              <text
+                x="5"
+                y={y + 4}
+                fill="#91a19f"
+                fontSize="11"
+              >
+                {value}
+              </text>
+            </g>
+          )
+        })}
+
+        {/* Filled area under the trend line */}
+        {points.length > 1 && (
+          <path
+            d={areaPath}
+            fill="url(#activityAreaGradient)"
+          />
+        )}
+
+        {/* Activity trend line */}
+        {points.length > 1 && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#108b7e"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Daily activity points */}
+        {points.map((point) => (
+          <circle
+            key={point.key}
+            cx={point.x}
+            cy={point.y}
+            r={range === 30 ? 2.8 : 4}
+            fill="#ffffff"
+            stroke="#108b7e"
+            strokeWidth="2"
+          >
+            <title>
+              {formatActivityDate(point.date)}: {point.value} activity
+            </title>
+          </circle>
+        ))}
+
+        {/* Direction arrow at the end of the trend line */}
+        {lastPoint && (
+          <path
+            d={`M ${lastPoint.x - 10} ${lastPoint.y - 7} L ${lastPoint.x} ${lastPoint.y} L ${lastPoint.x - 10} ${lastPoint.y + 7}`}
+            fill="none"
+            stroke="#108b7e"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Date labels with suitable intervals */}
+        {labelIndexes.map((index) => {
+          const point = points[index]
+
+          return (
+            <text
+              key={point.key}
+              x={point.x}
+              y="215"
+              fill="#71858a"
+              fontSize="10"
+              fontWeight="600"
+              textAnchor={
+                index === 0
+                  ? 'start'
+                  : index === points.length - 1
+                    ? 'end'
+                    : 'middle'
+              }
+            >
+              {formatActivityDate(point.date)}
+            </text>
+          )
+        })}
+      </svg>
+    </div>
+  )
+}
+
 function TeacherDashboard() {
   const navigate = useNavigate()
   const user = getCurrentUser()
@@ -67,8 +270,33 @@ function TeacherDashboard() {
   const [notice, setNotice] = useState('')
   const [showProfile, setShowProfile] = useState(false)
 
+  const [activityRange, setActivityRange] = useState(7)
+  const [activityPage, setActivityPage] = useState(0)
+
   const teacherName = user?.name || 'Teacher'
   const teacherEmail = user?.email || 'Demo account'
+
+  const totalActivityPages = Math.ceil(activityDays.length / activityRange)
+
+  const activityEndIndex =
+    activityDays.length - 1 - activityPage * activityRange
+
+  const activityStartIndex = Math.max(
+    0,
+    activityEndIndex - activityRange + 1,
+  )
+
+  const visibleActivityDays = activityDays.slice(
+    activityStartIndex,
+    activityEndIndex + 1,
+  )
+
+  const activityPeriodLabel =
+    visibleActivityDays.length > 0
+      ? `${formatActivityDate(visibleActivityDays[0].date)} – ${formatActivityDate(
+          visibleActivityDays[visibleActivityDays.length - 1].date,
+        )}`
+      : ''
 
   const filteredStudents = useMemo(() => {
     return students.filter((student) => {
@@ -86,6 +314,21 @@ function TeacherDashboard() {
       return matchesSearch && matchesFilter
     })
   }, [search, filter])
+
+  const handleActivityRangeChange = (event) => {
+    setActivityRange(Number(event.target.value))
+    setActivityPage(0)
+  }
+
+  const showPreviousActivity = () => {
+    setActivityPage((current) =>
+      Math.min(totalActivityPages - 1, current + 1),
+    )
+  }
+
+  const showNextActivity = () => {
+    setActivityPage((current) => Math.max(0, current - 1))
+  }
 
   const updateRecommendation = (id, status) => {
     setRecommendations((current) =>
@@ -119,7 +362,6 @@ function TeacherDashboard() {
           </span>
         </Link>
 
-        {/* Back to Home - same placement as Student Dashboard */}
         <Link to="/" className="teacher-back-home">
           <span>←</span>
           <span>Back to Home</span>
@@ -256,39 +498,59 @@ function TeacherDashboard() {
 
           <section className="teacher-analytics-grid" id="analytics">
             <article className="teacher-panel teacher-performance-panel">
-              <div className="teacher-panel-heading">
+              <div className="teacher-panel-heading teacher-activity-heading">
                 <div>
                   <span className="teacher-eyebrow">CLASS ACTIVITY</span>
-                  <h3>Weekly learning trend</h3>
+                  <h3>Learning activity trend</h3>
                   <p>Illustrative class activity index</p>
                 </div>
-                <span className="teacher-chart-badge">7 DAYS</span>
+
+                <select
+                  className="teacher-activity-select"
+                  value={activityRange}
+                  onChange={handleActivityRangeChange}
+                  aria-label="Select activity date range"
+                >
+                  {activityRanges.map((range) => (
+                    <option key={range.value} value={range.value}>
+                      {range.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="teacher-chart">
-                <div className="teacher-chart-y">
-                  <span>100</span><span>75</span><span>50</span><span>25</span><span>0</span>
-                </div>
+              <div className="teacher-activity-navigation">
+                <span className="teacher-activity-period">
+                  {activityPeriodLabel}
+                </span>
 
-                <div className="teacher-chart-area">
-                  <div className="teacher-chart-grid">
-                    <i /><i /><i /><i /><i />
-                  </div>
+                <div className="teacher-activity-arrows">
+                  <button
+                    type="button"
+                    onClick={showPreviousActivity}
+                    disabled={activityPage >= totalActivityPages - 1}
+                    aria-label="Show previous activity period"
+                    title="Previous period"
+                  >
+                    ←
+                  </button>
 
-                  <div className="teacher-chart-bars">
-                    {weeklyData.map((item) => (
-                      <div className="teacher-chart-column" key={item.day}>
-                        <div
-                          className="teacher-chart-bar"
-                          style={{ height: `${item.value}%` }}
-                          title={`${item.value} activity index`}
-                        />
-                        <span>{item.day}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={showNextActivity}
+                    disabled={activityPage === 0}
+                    aria-label="Show next activity period"
+                    title="Next period"
+                  >
+                    →
+                  </button>
                 </div>
               </div>
+
+              <ActivityLineChart
+                days={visibleActivityDays}
+                range={activityRange}
+              />
             </article>
 
             <article className="teacher-panel teacher-concept-panel">
