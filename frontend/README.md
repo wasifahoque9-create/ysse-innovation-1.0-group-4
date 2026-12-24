@@ -1,16 +1,35 @@
-# React + Vite
+# LearnX Intelligence — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Next.js 16 (App Router) + TypeScript + Tailwind CSS + shadcn/ui frontend for **LearnX Intelligence**, connected to the Express backend at `http://localhost:5000/api/v1`.
 
-Currently, two official plugins are available:
+## Setup
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Configure `frontend/.env` (see `.env.example`):
+   ```env
+   NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1
+   ```
+3. Start the development server on `http://localhost:3000`:
+   ```bash
+   npm run dev
+   ```
 
-## React Compiler
+## Commands
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- `npm run dev` — Start Next.js dev server (`http://localhost:3000`)
+- `npm run build` — Build production bundle
+- `npm start` — Start production Next.js server
+- `npm run lint` — Run ESLint
 
-## Expanding the ESLint configuration
+## Implemented Pages
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- `/` — Landing page
+- `/login`, `/register` — Student registration and JWT login
+- `/dashboard` — Student mastery overview, performance baseline, recommendations, and courses
+- `/courses`, `/courses/[courseId]` — Published courses, concepts, and assessment launcher
+- `/sessions/[sessionId]` — Adaptive assessment runner, server-side grading feedback, and results
+- `/resources` — Teacher-approved learning resources library
+- `/teacher` — Teacher/Admin overview and pending resource moderation (approve / reject with reason)

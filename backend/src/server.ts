@@ -1,8 +1,9 @@
 import app from "./app";
-import config from "./config";
+import config, { validateRequiredConfig } from "./config";
 import { connectDB, disconnectDB } from "./db";
 
 const main = async () => {
+  validateRequiredConfig();
   await connectDB();
 
   const server = app.listen(config.port, () => {

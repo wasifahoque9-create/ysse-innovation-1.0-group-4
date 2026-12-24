@@ -1,15 +1,53 @@
+import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express, { type Application, type Request, type Response } from "express";
+import config from "./config";
+import { auth } from "./lib/auth";
 import errorMiddleware from "./middleware/error.middleware";
+import { AppError } from "./utils/AppError";
+import { assessmentsRoute } from "./modules/assessments/assessments.route";
+import { authRoute } from "./modules/auth/auth.route";
+import { coursesRoute } from "./modules/courses/courses.route";
 import { healthRoute } from "./modules/health/health.route";
+import { masteryRoute } from "./modules/mastery/mastery.route";
+import { predictionsRoute } from "./modules/predictions/predictions.route";
+import { recommendationsRoute } from "./modules/recommendations/recommendations.route";
+import { resourcesRoute } from "./modules/resources/resources.route";
+import { sessionsRoute } from "./modules/sessions/sessions.route";
+import { teacherRoute } from "./modules/teacher/teacher.route";
 
 const app: Application = express();
 
-app.use(cors());
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || config.cors_origins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new AppError(403, "Origin not allowed by CORS"));
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
+
+app.all("/api/auth/*splat", toNodeHandler(auth));
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 app.use("/api/v1/health", healthRoute);
+app.use("/api/v1/auth", authRoute);
+app.use("/api/v1/courses", coursesRoute);
+app.use("/api/v1/assessments", assessmentsRoute);
+app.use("/api/v1/sessions", sessionsRoute);
+app.use("/api/v1/mastery", masteryRoute);
+app.use("/api/v1/recommendations", recommendationsRoute);
+app.use("/api/v1/resources", resourcesRoute);
+app.use("/api/v1/teacher", teacherRoute);
+app.use("/api/v1/predictions", predictionsRoute);
 
 app.get("/", (_req: Request, res: Response) => {
   res.status(200).json({

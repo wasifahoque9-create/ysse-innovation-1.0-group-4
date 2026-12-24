@@ -1,6 +1,12 @@
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
+import config from "../config";
 
-export const prisma = new PrismaClient();
+const adapter = new PrismaPg({
+  connectionString: config.database_url,
+});
+
+export const prisma = new PrismaClient({ adapter });
 
 export const connectDB = async (): Promise<void> => {
   await prisma.$connect();

@@ -1,4 +1,6 @@
-export type Role = "student" | "teacher" | "admin";
+import type { Role as PrismaRole } from "@prisma/client";
+
+export type Role = PrismaRole;
 
 export interface JwtUserPayload {
   id: string;
