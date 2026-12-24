@@ -1,10 +1,20 @@
 import { Routes, Route } from 'react-router-dom'
-import App from '../App'
+
+import PublicLayout from '../layouts/PublicLayout'
+import Home from '../pages/Home'
+import Login from '../features/auth/Login'
+import Register from '../features/auth/Register'
 
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<App />} />
+      <Route element={<PublicLayout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+      </Route>
+
+      <Route path="*" element={<Home />} />
     </Routes>
   )
 }
