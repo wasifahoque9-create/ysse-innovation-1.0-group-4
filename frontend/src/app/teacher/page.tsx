@@ -13,7 +13,6 @@ import {
   FileCheck2,
   FileText,
   GraduationCap,
-  LogOut,
   Plus,
   RefreshCw,
   Search,
@@ -30,13 +29,20 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { useAuth } from '@/context/AuthProvider'
 import {
   teacherApi,
+  type AssessmentType,
+  type Difficulty,
+  type ResourceType,
+  type TeacherAssessmentDto,
+  type TeacherConceptDto,
+  type TeacherCourseDto,
   type TeacherOverviewDto,
+  type TeacherQuestionDto,
   type TeacherResourceDto,
 } from '@/lib/api'
 import { ApiError } from '@/lib/api-client'
 
 type ReviewFilter = 'ALL' | 'PENDING'
-type ContentType = 'COURSE' | 'ASSESSMENT' | 'QUESTION' | 'RESOURCE'
+type ContentType = 'COURSE' | 'ASSESSMENT' | 'QUESTION' | 'RESOURCE' | 'CONCEPT'
 type ContentStatus = 'DRAFT' | 'PUBLISHED'
 
 type ContentItem = {
@@ -59,11 +65,17 @@ const contentTypes: {
   { type: 'ASSESSMENT', title: 'Create Assessment', description: 'Prepare tests and evaluations', icon: ClipboardCheck, color: 'purple' },
   { type: 'QUESTION', title: 'Add Question', description: 'Create questions for learners', icon: HelpCircle, color: 'blue' },
   { type: 'RESOURCE', title: 'Add Resource', description: 'Share useful learning materials', icon: Library, color: 'orange' },
+  { type: 'CONCEPT', title: 'Add Concept', description: 'Define course learning concepts', icon: BookOpen, color: 'indigo' },
 ]
 
 function TeacherDashboard() {
   const { user, logout } = useAuth()
   const [overview, setOverview] = useState<TeacherOverviewDto | null>(null)
+  const [courses, setCourses] = useState<TeacherCourseDto[]>([])
+  const [assessments, setAssessments] = useState<TeacherAssessmentDto[]>([])
+  const [questions, setQuestions] = useState<TeacherQuestionDto[]>([])
+  const [courseConcepts, setCourseConcepts] = useState<TeacherConceptDto[]>([])
+  const [loadingConcepts, setLoadingConcepts] = useState(false)
   const [pending, setPending] = useState<TeacherResourceDto[]>([])
   const [selected, setSelected] = useState<TeacherResourceDto | null>(null)
   const [reason, setReason] = useState('')
@@ -71,36 +83,69 @@ function TeacherDashboard() {
   const [filter, setFilter] = useState<ReviewFilter>('ALL')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [showProfile, setShowProfile] = useState(false)
-
-  // Local UI state: API integration will be added separately.
-  const [items, setItems] = useState<ContentItem[]>([])
   const [contentFilter, setContentFilter] = useState<'ALL' | ContentType>('ALL')
   const [contentSearch, setContentSearch] = useState('')
   const [modalType, setModalType] = useState<ContentType | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [formTitle, setFormTitle] = useState('')
   const [formDescription, setFormDescription] = useState('')
-  const [formCategory, setFormCategory] = useState('')
-  const [formDetails, setFormDetails] = useState('')
+  const [formCourseId, setFormCourseId] = useState('')
+  const [formSubject, setFormSubject] = useState('')
+  const [formClassLevel, setFormClassLevel] = useState('')
+  const [formCurriculum, setFormCurriculum] = useState('NCTB')
+  const [formLanguage, setFormLanguage] = useState('bn-en')
+  const [formAssessmentType, setFormAssessmentType] = useState<AssessmentType>('PRACTICE')
+  const [formMaxItems, setFormMaxItems] = useState('1')
+  const [formSelectedQuestionIds, setFormSelectedQuestionIds] = useState<string[]>([])
+  const [formQuestionType, setFormQuestionType] = useState<'MCQ' | 'SHORT_ANSWER'>('MCQ')
+  const [formDifficulty, setFormDifficulty] = useState<Difficulty>('MEDIUM')
+  const [formOptionsText, setFormOptionsText] = useState('A: \nB: \nC: \nD: ')
+  const [formAnswerKey, setFormAnswerKey] = useState('A')
+  const [formExplanation, setFormExplanation] = useState('')
+  const [formSelectedConceptIds, setFormSelectedConceptIds] = useState<string[]>([])
+  const [formResourceType, setFormResourceType] = useState<ResourceType>('ARTICLE')
+  const [formResourceUrl, setFormResourceUrl] = useState('')
+  const [formConceptCode, setFormConceptCode] = useState('')
+  const [formConceptTitle, setFormConceptTitle] = useState('')
+  const [formConceptDescription, setFormConceptDescription] = useState('')
+  const [formConceptOrderIndex, setFormConceptOrderIndex] = useState('0')
+  const [formConceptIsActive, setFormConceptIsActive] = useState(true)
+  const [formConceptPrerequisiteIds, setFormConceptPrerequisiteIds] = useState<string[]>([])
   const [formError, setFormError] = useState('')
   const [showProfileMenu, setShowProfileMenu] = useState(false)
+
+  const formatApiError = (e: unknown, fallback: string) => {
+    if (e instanceof ApiError) {
+      if (e.errors && e.errors.length > 0) {
+        return `${e.message}: ${e.errors.map((err) => err.message).join('; ')}`
+      }
+      return e.message
+    }
+    return fallback
+  }
 
   const load = useCallback(async (showLoader = true) => {
     if (showLoader) setLoading(true)
     setError('')
 
     try {
-      const [o, p] = await Promise.all([
+      const [o, p, c, a, q] = await Promise.all([
         teacherApi.overview(),
         teacherApi.pendingResources(),
+        teacherApi.listCourses(),
+        teacherApi.listAssessments(),
+        teacherApi.listQuestions(),
       ])
       setOverview(o)
       setPending(p.resources)
+      setCourses(c.courses)
+      setAssessments(a.assessments)
+      setQuestions(q.questions)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Unable to load teacher workspace.')
+      setError(formatApiError(e, 'Unable to load teacher workspace.'))
     } finally {
       if (showLoader) setLoading(false)
     }
@@ -108,9 +153,36 @@ function TeacherDashboard() {
 
   useEffect(() => {
     if (user && (user.role === 'TEACHER' || user.role === 'ADMIN')) {
-      void load()
+      const timer = window.setTimeout(() => {
+        void load()
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [user, load])
+
+  useEffect(() => {
+    if (!modalType || (modalType !== 'QUESTION' && modalType !== 'RESOURCE' && modalType !== 'ASSESSMENT' && modalType !== 'CONCEPT') || !formCourseId) {
+      return
+    }
+    let active = true
+    teacherApi
+      .listCourseConcepts(formCourseId)
+      .then((res) => {
+        if (active) {
+          setCourseConcepts(res.concepts)
+          setLoadingConcepts(false)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCourseConcepts([])
+          setLoadingConcepts(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [modalType, formCourseId])
 
   const inspect = async (id: string) => {
     setError('')
@@ -162,77 +234,410 @@ function TeacherDashboard() {
   }
 
   const openCreate = (type: ContentType) => {
+    const defaultCourseId = courses[0]?.id ?? ''
     setModalType(type)
     setEditingId(null)
     setFormTitle('')
     setFormDescription('')
-    setFormCategory('')
-    setFormDetails('')
+    setFormCourseId(defaultCourseId)
+    setFormSubject('')
+    setFormClassLevel('')
+    setFormCurriculum('NCTB')
+    setFormLanguage('bn-en')
+    setFormAssessmentType('PRACTICE')
+    setFormMaxItems('1')
+    setFormSelectedQuestionIds([])
+    setFormQuestionType('MCQ')
+    setFormDifficulty('MEDIUM')
+    setFormOptionsText('A: \nB: \nC: \nD: ')
+    setFormAnswerKey('A')
+    setFormExplanation('')
+    setFormSelectedConceptIds([])
+    setCourseConcepts([])
+    setLoadingConcepts(Boolean(defaultCourseId && (type === 'QUESTION' || type === 'RESOURCE' || type === 'CONCEPT')))
+    setFormResourceType('ARTICLE')
+    setFormResourceUrl('')
+    setFormConceptCode('')
+    setFormConceptTitle('')
+    setFormConceptDescription('')
+    setFormConceptOrderIndex('0')
+    setFormConceptIsActive(true)
+    setFormConceptPrerequisiteIds([])
     setFormError('')
   }
 
   const openEdit = (item: ContentItem) => {
-    setModalType(item.type)
-    setEditingId(item.id)
-    setFormTitle(item.title)
-    setFormDescription(item.description)
-    setFormCategory('')
-    setFormDetails('')
     setFormError('')
+    setEditingId(item.id)
+    setModalType(item.type)
+
+    if (item.type === 'COURSE') {
+      const course = courses.find((c) => c.id === item.id)
+      if (!course) return
+      setFormTitle(course.title)
+      setFormDescription(course.description ?? '')
+      setFormSubject(course.subject)
+      setFormClassLevel(course.classLevel)
+      setFormCurriculum(course.curriculum)
+      setFormLanguage(course.language)
+      return
+    }
+
+    if (item.type === 'ASSESSMENT') {
+      const assessment = assessments.find((a) => a.id === item.id)
+      if (!assessment) return
+      setFormCourseId(assessment.courseId)
+      setFormTitle(assessment.title)
+      setFormDescription(assessment.description ?? '')
+      setFormAssessmentType(assessment.type)
+      setFormMaxItems(String(assessment.maxItems))
+      setFormSelectedQuestionIds(assessment.questions.map((q) => q.questionId))
+      setFormSelectedConceptIds(assessment.concepts.map((c) => c.conceptId))
+      setCourseConcepts([])
+      setLoadingConcepts(Boolean(assessment.courseId))
+      return
+    }
+
+    if (item.type === 'QUESTION') {
+      const question = questions.find((q) => q.id === item.id)
+      if (!question) return
+      setFormCourseId(question.courseId)
+      setFormTitle(question.stem)
+      setFormDescription('')
+      setFormQuestionType(question.questionType)
+      setFormDifficulty(question.difficulty)
+      setFormOptionsText(question.options.map((o) => `${o.id}: ${o.text}`).join('\n'))
+      setFormAnswerKey(question.answerKey)
+      setFormExplanation(question.explanation)
+      setFormSelectedConceptIds(question.concepts.map((c) => c.conceptId))
+      return
+    }
+
+    if (item.type === 'CONCEPT') {
+      const concept = courseConcepts.find((c) => c.id === item.id)
+      if (!concept) return
+      setFormCourseId(concept.courseId)
+      setFormConceptCode(concept.code)
+      setFormConceptTitle(concept.title)
+      setFormConceptDescription(concept.description)
+      setFormConceptOrderIndex(String(concept.orderIndex))
+      setFormConceptIsActive(concept.isActive)
+      setFormConceptPrerequisiteIds(concept.prerequisiteConceptIds ?? [])
+      setEditingId(item.id)
+      setModalType('CONCEPT')
+      return
+    }
+
+    // Resource review uses the existing inspect / approve / reject workflow
+    const resource = pending.find((r) => r.id === item.id)
+    if (resource) {
+      setModalType(null)
+      setEditingId(null)
+      void inspect(resource.id)
+    }
   }
 
   const closeModal = () => {
+    if (saving) return
     setModalType(null)
     setEditingId(null)
     setFormError('')
   }
 
-  const saveContent = (status: ContentStatus) => {
-    if (!formTitle.trim()) {
-      setFormError('Please enter a title.')
-      return
-    }
+  const parseOptions = (raw: string): Array<{ id: string; text: string }> => {
+    return raw
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line, index) => {
+        const sepIndex = line.indexOf(':')
+        if (sepIndex > 0) {
+          return {
+            id: line.slice(0, sepIndex).trim(),
+            text: line.slice(sepIndex + 1).trim(),
+          }
+        }
+        return {
+          id: String.fromCharCode(65 + index),
+          text: line,
+        }
+      })
+      .filter((opt) => opt.id.length > 0 && opt.text.length > 0)
+  }
 
-    if (editingId) {
-      setItems((current) =>
-        current.map((item) =>
-          item.id === editingId
-            ? { ...item, title: formTitle.trim(), description: formDescription.trim(), status }
-            : item,
-        ),
-      )
-      setNotice(status === 'PUBLISHED' ? 'Content published successfully.' : 'Changes saved as draft.')
-    } else if (modalType) {
-      const newItem: ContentItem = {
-        id: `${Date.now()}`,
-        title: formTitle.trim(),
-        description: formDescription.trim(),
-        type: modalType,
-        status,
-        createdAt: new Date().toISOString(),
+  const toggleIdInList = (list: string[], id: string): string[] =>
+    list.includes(id) ? list.filter((item) => item !== id) : [...list, id]
+
+  const saveContent = async (status: ContentStatus) => {
+    if (!modalType || saving) return
+    setFormError('')
+    setError('')
+    setNotice('')
+
+    setSaving(true)
+    try {
+      if (modalType === 'COURSE') {
+        if (!formTitle.trim()) {
+          setFormError('Course title is required.')
+          return
+        }
+        if (!formSubject.trim()) {
+          setFormError('Subject is required.')
+          return
+        }
+        if (!formClassLevel.trim()) {
+          setFormError('Class level is required.')
+          return
+        }
+
+        const payload = {
+          title: formTitle.trim(),
+          description: formDescription.trim() || null,
+          subject: formSubject.trim(),
+          classLevel: formClassLevel.trim(),
+          curriculum: formCurriculum.trim() || null,
+          language: formLanguage.trim() || null,
+          isPublished: status === 'PUBLISHED',
+        }
+
+        if (editingId) {
+          await teacherApi.updateCourse(editingId, payload)
+          setNotice(status === 'PUBLISHED' ? 'Course updated and published.' : 'Course saved as draft.')
+        } else {
+          await teacherApi.createCourse(payload)
+          setNotice(status === 'PUBLISHED' ? 'Course created and published.' : 'Course saved as draft.')
+        }
+      } else if (modalType === 'ASSESSMENT') {
+        if (!formCourseId) {
+          setFormError('Please select a course.')
+          return
+        }
+        if (!formTitle.trim()) {
+          setFormError('Assessment title is required.')
+          return
+        }
+        if (formSelectedQuestionIds.length === 0) {
+          setFormError('Select at least one active question from this course.')
+          return
+        }
+        const maxItems = Number(formMaxItems)
+        if (!Number.isInteger(maxItems) || maxItems < 1) {
+          setFormError('Max items must be a positive integer.')
+          return
+        }
+        if (maxItems > formSelectedQuestionIds.length) {
+          setFormError('Max items cannot exceed the number of selected questions.')
+          return
+        }
+        if (formSelectedConceptIds.length === 0) {
+          setFormError('Select at least one concept for this assessment.')
+          return
+        }
+
+        const payload = {
+          title: formTitle.trim(),
+          description: formDescription.trim() || null,
+          type: formAssessmentType,
+          maxItems,
+          questionIds: formSelectedQuestionIds,
+          conceptIds: formSelectedConceptIds,
+          isPublished: status === 'PUBLISHED',
+        }
+
+        if (editingId) {
+          await teacherApi.updateAssessment(editingId, payload)
+          setNotice(status === 'PUBLISHED' ? 'Assessment updated and published.' : 'Assessment saved as draft.')
+        } else {
+          await teacherApi.createAssessment(formCourseId, payload)
+          setNotice(status === 'PUBLISHED' ? 'Assessment created and published.' : 'Assessment saved as draft.')
+        }
+      } else if (modalType === 'QUESTION') {
+        if (!formCourseId) {
+          setFormError('Please select a course.')
+          return
+        }
+        if (!formTitle.trim()) {
+          setFormError('Question stem is required.')
+          return
+        }
+        const parsedOptions =
+          formQuestionType === 'SHORT_ANSWER' ? [] : parseOptions(formOptionsText)
+        if (formQuestionType === 'MCQ' && parsedOptions.length < 2) {
+          setFormError('Provide at least 2 options (format: "A: Option text" per line).')
+          return
+        }
+        if (!formAnswerKey.trim()) {
+          setFormError('Correct answer key is required (e.g. A).')
+          return
+        }
+        if (!formExplanation.trim()) {
+          setFormError('Explanation is required.')
+          return
+        }
+        if (formSelectedConceptIds.length === 0) {
+          setFormError('Select at least one concept for this question.')
+          return
+        }
+
+        const payload = {
+          questionType: formQuestionType,
+          difficulty: formDifficulty,
+          stem: formTitle.trim(),
+          options: parsedOptions,
+          answerKey: formAnswerKey.trim(),
+          explanation: formExplanation.trim(),
+          status: (status === 'PUBLISHED' ? 'ACTIVE' : 'DRAFT') as 'ACTIVE' | 'DRAFT',
+          conceptIds: formSelectedConceptIds,
+        }
+
+        if (editingId) {
+          await teacherApi.updateQuestion(editingId, payload)
+          setNotice(status === 'PUBLISHED' ? 'Question updated and activated.' : 'Question saved as draft.')
+        } else {
+          await teacherApi.createQuestion(formCourseId, payload)
+          setNotice(status === 'PUBLISHED' ? 'Question created and activated.' : 'Question saved as draft.')
+        }
+      } else if (modalType === 'RESOURCE') {
+        if (!formTitle.trim()) {
+          setFormError('Resource title is required.')
+          return
+        }
+        if (!formResourceUrl.trim()) {
+          setFormError('Resource URL or content is required.')
+          return
+        }
+
+        await teacherApi.createResource({
+          title: formTitle.trim(),
+          description: formDescription.trim() || null,
+          resourceType: formResourceType,
+          contentOrUrl: formResourceUrl.trim(),
+          language: formLanguage.trim() || 'bn-en',
+          conceptIds: formSelectedConceptIds,
+        })
+        setNotice('Resource submitted for review. It is now in the pending review queue.')
+      } else if (modalType === 'CONCEPT') {
+        if (!formCourseId) {
+          setFormError('Please select a course.')
+          return
+        }
+        if (!formConceptCode.trim()) {
+          setFormError('Concept code is required.')
+          return
+        }
+        if (!formConceptTitle.trim()) {
+          setFormError('Concept title is required.')
+          return
+        }
+        if (!formConceptDescription.trim()) {
+          setFormError('Concept description is required.')
+          return
+        }
+        const orderIndex = Number(formConceptOrderIndex)
+        if (!Number.isInteger(orderIndex) || orderIndex < 0) {
+          setFormError('Order index must be a non-negative integer.')
+          return
+        }
+
+        const payload = {
+          code: formConceptCode.trim(),
+          title: formConceptTitle.trim(),
+          description: formConceptDescription.trim(),
+          orderIndex,
+          isActive: formConceptIsActive,
+        }
+
+        if (editingId) {
+          await teacherApi.updateConcept(editingId, payload)
+          setNotice('Concept updated successfully.')
+        } else {
+          await teacherApi.createConcept(formCourseId, payload)
+          setNotice('Concept created successfully.')
+        }
       }
-      setItems((current) => [newItem, ...current])
-      setNotice(status === 'PUBLISHED' ? 'Content published successfully.' : 'Content saved as draft.')
+
+      setModalType(null)
+      setEditingId(null)
+      await load(false)
+    } catch (e) {
+      setFormError(formatApiError(e, 'Unable to save content. Please verify your inputs.'))
+    } finally {
+      setSaving(false)
     }
-
-    closeModal()
   }
 
-  const togglePublish = (id: string) => {
-    setItems((current) =>
-      current.map((item) =>
-        item.id === id
-          ? { ...item, status: item.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED' }
-          : item,
-      ),
-    )
-    setNotice('Content status updated.')
+  const deleteConcept = async (conceptId: string) => {
+    if (!window.confirm('Are you sure you want to delete this concept?')) return
+    setBusy(conceptId)
+    setError('')
+    setNotice('')
+    try {
+      await teacherApi.deleteConcept(conceptId)
+      setNotice('Concept deleted.')
+      await load(false)
+    } catch (e) {
+      setError(formatApiError(e, 'Unable to delete concept.'))
+    } finally {
+      setBusy(null)
+    }
   }
 
-  const deleteContent = (id: string) => {
+  const togglePublish = async (item: ContentItem) => {
+    setBusy(item.id)
+    setError('')
+    setNotice('')
+    try {
+      if (item.type === 'COURSE') {
+        await teacherApi.updateCourse(item.id, { isPublished: item.status !== 'PUBLISHED' })
+        setNotice(item.status === 'PUBLISHED' ? 'Course unpublished.' : 'Course published.')
+      } else if (item.type === 'ASSESSMENT') {
+        await teacherApi.updateAssessment(item.id, { isPublished: item.status !== 'PUBLISHED' })
+        setNotice(item.status === 'PUBLISHED' ? 'Assessment unpublished.' : 'Assessment published.')
+      } else if (item.type === 'QUESTION') {
+        const nextStatus = item.status === 'PUBLISHED' ? 'DRAFT' : 'ACTIVE'
+        await teacherApi.setQuestionStatus(item.id, nextStatus)
+        setNotice(nextStatus === 'ACTIVE' ? 'Question activated.' : 'Question moved to draft.')
+      } else if (item.type === 'CONCEPT') {
+        const nextActive = item.status !== 'PUBLISHED'
+        await teacherApi.updateConcept(item.id, { isActive: nextActive })
+        setNotice(nextActive ? 'Concept activated.' : 'Concept set to draft.')
+      } else {
+        await inspect(item.id)
+        return
+      }
+      await load(false)
+    } catch (e) {
+      setError(formatApiError(e, 'Unable to update content status.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const deleteContent = async (item: ContentItem) => {
+    if (item.type === 'RESOURCE') return
     if (!window.confirm('Are you sure you want to delete this content?')) return
-    setItems((current) => current.filter((item) => item.id !== id))
-    setNotice('Content deleted.')
+    setBusy(item.id)
+    setError('')
+    setNotice('')
+    try {
+      if (item.type === 'COURSE') {
+        await teacherApi.deleteCourse(item.id)
+      } else if (item.type === 'ASSESSMENT') {
+        await teacherApi.deleteAssessment(item.id)
+      } else if (item.type === 'QUESTION') {
+        await teacherApi.deleteQuestion(item.id)
+      } else if (item.type === 'CONCEPT') {
+        await deleteConcept(item.id)
+        setBusy(null)
+        return
+      }
+      setNotice('Content deleted.')
+      await load(false)
+    } catch (e) {
+      setError(formatApiError(e, 'Unable to delete content.'))
+    } finally {
+      setBusy(null)
+    }
   }
 
   const signOut = async () => {
@@ -259,6 +664,55 @@ function TeacherDashboard() {
       return matchesQuery && (filter === 'ALL' || resource.reviewStatus === 'PENDING')
     })
   }, [pending, search, filter])
+
+  const items = useMemo<ContentItem[]>(() => {
+    const courseItems: ContentItem[] = courses.map((course) => ({
+      id: course.id,
+      title: course.title,
+      description: `${course.subject} · ${course.classLevel}${course.description ? ` — ${course.description}` : ''}`,
+      type: 'COURSE',
+      status: course.isPublished ? 'PUBLISHED' : 'DRAFT',
+      createdAt: course.createdAt,
+    }))
+    const assessmentItems: ContentItem[] = assessments.map((assessment) => ({
+      id: assessment.id,
+      title: assessment.title,
+      description: `${assessment.type} · ${assessment.maxItems} items`,
+      type: 'ASSESSMENT',
+      status: assessment.isPublished ? 'PUBLISHED' : 'DRAFT',
+      createdAt: assessment.createdAt,
+    }))
+    const questionItems: ContentItem[] = questions.map((question) => ({
+      id: question.id,
+      title: question.stem,
+      description: `${question.questionType} · ${question.difficulty}`,
+      type: 'QUESTION',
+      status: question.status === 'ACTIVE' ? 'PUBLISHED' : 'DRAFT',
+      createdAt: question.createdAt,
+    }))
+    const resourceItems: ContentItem[] = pending.map((resource) => ({
+      id: resource.id,
+      title: resource.title,
+      description: resource.description || resource.resourceType.replaceAll('_', ' '),
+      type: 'RESOURCE',
+      status: 'DRAFT',
+      createdAt: resource.createdAt,
+    }))
+    const conceptItems: ContentItem[] = courseConcepts.map((concept) => ({
+      id: concept.id,
+      title: concept.title,
+      description: `${concept.code} · ${concept.description}`,
+      type: 'CONCEPT',
+      status: concept.isActive ? 'PUBLISHED' : 'DRAFT',
+      createdAt: concept.createdAt,
+    }))
+    return [...courseItems, ...assessmentItems, ...questionItems, ...resourceItems, ...conceptItems]
+  }, [courses, assessments, questions, pending, courseConcepts])
+
+  const activeQuestionsForCourse = useMemo(
+    () => questions.filter((q) => q.courseId === formCourseId && q.status === 'ACTIVE'),
+    [questions, formCourseId],
+  )
 
   const filteredContent = useMemo(() => {
     const query = contentSearch.trim().toLowerCase()
@@ -435,11 +889,15 @@ function TeacherDashboard() {
                               <small>{item.type.charAt(0) + item.type.slice(1).toLowerCase()} · {new Date(item.createdAt).toLocaleDateString()}</small>
                             </div>
                             <div className="studio-item-actions">
-                              <button title="Edit" onClick={() => openEdit(item)}><Pencil size={16} /></button>
-                              <button title={item.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'} onClick={() => togglePublish(item.id)}>
-                                {item.status === 'PUBLISHED' ? <Eye size={16} /> : <Send size={16} />}
-                              </button>
-                              <button className="delete" title="Delete" onClick={() => deleteContent(item.id)}><Trash2 size={16} /></button>
+                              <button title={item.type === 'RESOURCE' ? 'Inspect' : 'Edit'} disabled={busy === item.id} onClick={() => openEdit(item)}><Pencil size={16} /></button>
+                              {item.type !== 'RESOURCE' && (
+                                <button title={item.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'} disabled={busy === item.id} onClick={() => void togglePublish(item)}>
+                                  {item.status === 'PUBLISHED' ? <Eye size={16} /> : <Send size={16} />}
+                                </button>
+                              )}
+                              {item.type !== 'RESOURCE' && (
+                                <button className="delete" title="Delete" disabled={busy === item.id} onClick={() => void deleteContent(item)}><Trash2 size={16} /></button>
+                              )}
                             </div>
                           </article>
                         )
@@ -551,71 +1009,324 @@ function TeacherDashboard() {
             </div>
 
             <div className="studio-modal-body">
-              <label>Title <span>*</span>
-                <input value={formTitle} onChange={(e) => setFormTitle(e.target.value)} placeholder={`Enter ${modalType.toLowerCase()} title`} autoFocus />
+              <label>{modalType === 'QUESTION' ? 'Question stem' : 'Title'} <span>*</span>
+                <input
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder={modalType === 'QUESTION' ? 'Enter the question text' : `Enter ${modalType.toLowerCase()} title`}
+                  autoFocus
+                />
               </label>
 
-              <label>Description
-                <textarea value={formDescription} onChange={(e) => setFormDescription(e.target.value)} rows={3} placeholder="Write a short description..." />
-              </label>
+              {modalType !== 'QUESTION' && (
+                <label>Description
+                  <textarea value={formDescription} onChange={(e) => setFormDescription(e.target.value)} rows={3} placeholder="Write a short description..." />
+                </label>
+              )}
 
               {modalType === 'COURSE' && (
                 <>
-                  <label>Subject
-                    <input value={formCategory} onChange={(e) => setFormCategory(e.target.value)} placeholder="e.g. Mathematics, Science" />
+                  <label>Subject <span>*</span>
+                    <input value={formSubject} onChange={(e) => setFormSubject(e.target.value)} placeholder="e.g. Computer Science, Mathematics" />
                   </label>
-                  <label>Course details
-                    <textarea value={formDetails} onChange={(e) => setFormDetails(e.target.value)} rows={3} placeholder="Add course outline or learning objectives..." />
+                  <label>Class level <span>*</span>
+                    <input value={formClassLevel} onChange={(e) => setFormClassLevel(e.target.value)} placeholder="e.g. Undergraduate, Class 10" />
+                  </label>
+                  <label>Curriculum
+                    <input value={formCurriculum} onChange={(e) => setFormCurriculum(e.target.value)} placeholder="e.g. NCTB" />
+                  </label>
+                  <label>Language
+                    <input value={formLanguage} onChange={(e) => setFormLanguage(e.target.value)} placeholder="e.g. bn-en" />
                   </label>
                 </>
               )}
 
               {modalType === 'ASSESSMENT' && (
                 <>
-                  <label>Assessment type
-                    <select value={formCategory} onChange={(e) => setFormCategory(e.target.value)}>
-                      <option value="">Select type</option><option>Quiz</option><option>Assignment</option><option>Exam</option><option>Practice test</option>
+                  <label>Course <span>*</span>
+                    <select
+                      value={formCourseId}
+                      disabled={Boolean(editingId)}
+                      onChange={(e) => {
+                        setFormCourseId(e.target.value)
+                        setFormSelectedQuestionIds([])
+                      }}
+                    >
+                      <option value="">Select course</option>
+                      {courses.map((course) => (
+                        <option key={course.id} value={course.id}>{course.title}</option>
+                      ))}
                     </select>
                   </label>
-                  <label>Instructions
-                    <textarea value={formDetails} onChange={(e) => setFormDetails(e.target.value)} rows={3} placeholder="Write assessment instructions..." />
+                  <label>Assessment type <span>*</span>
+                    <select value={formAssessmentType} onChange={(e) => setFormAssessmentType(e.target.value as AssessmentType)}>
+                      <option value="DIAGNOSTIC">Diagnostic</option>
+                      <option value="PRACTICE">Practice</option>
+                    </select>
                   </label>
+                  <label>Max items <span>*</span>
+                    <input type="number" min={1} value={formMaxItems} onChange={(e) => setFormMaxItems(e.target.value)} />
+                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12, fontWeight: 600, color: '#405349' }}>
+                    <span>Select active questions <span style={{ color: '#d45f55' }}>*</span> ({formSelectedQuestionIds.length} selected)</span>
+                    {!formCourseId ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>Select a course first to see active questions.</small>
+                    ) : activeQuestionsForCourse.length === 0 ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>No active questions found for this course yet. Add and activate questions first.</small>
+                    ) : (
+                      <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid #e2e9e4', borderRadius: 9, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {activeQuestionsForCourse.map((q) => (
+                          <label key={q.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, fontWeight: 400, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              style={{ width: 'auto', marginTop: 2 }}
+                              checked={formSelectedQuestionIds.includes(q.id)}
+                              onChange={() => setFormSelectedQuestionIds((prev) => toggleIdInList(prev, q.id))}
+                            />
+                            <span>[{q.difficulty}] {q.stem}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12, fontWeight: 600, color: '#405349' }}>
+                    <span>Assessment concepts <span style={{ color: '#d45f55' }}>*</span> ({formSelectedConceptIds.length} selected)</span>
+                    {!formCourseId ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>Select a course first to see active concepts.</small>
+                    ) : courseConcepts.length === 0 ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>No active concepts found for this course yet. Add concepts first.</small>
+                    ) : (
+                      <div style={{ maxHeight: 130, overflowY: 'auto', border: '1px solid #e2e9e4', borderRadius: 9, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {courseConcepts.map((c) => (
+                          <label key={c.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, fontWeight: 400, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              style={{ width: 'auto', marginTop: 2 }}
+                              checked={formSelectedConceptIds.includes(c.id)}
+                              onChange={() => setFormSelectedConceptIds((prev) => toggleIdInList(prev, c.id))}
+                            />
+                            <span>{c.code}: {c.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
 
               {modalType === 'QUESTION' && (
                 <>
-                  <label>Question type
-                    <select value={formCategory} onChange={(e) => setFormCategory(e.target.value)}>
-                      <option value="">Select type</option><option>Multiple choice</option><option>True / False</option><option>Short answer</option><option>Long answer</option>
+                  <label>Course <span>*</span>
+                    <select
+                      value={formCourseId}
+                      disabled={Boolean(editingId)}
+                      onChange={(e) => {
+                        setFormCourseId(e.target.value)
+                        setFormSelectedConceptIds([])
+                        setCourseConcepts([])
+                        setLoadingConcepts(Boolean(e.target.value))
+                      }}
+                    >
+                      <option value="">Select course</option>
+                      {courses.map((course) => (
+                        <option key={course.id} value={course.id}>{course.title}</option>
+                      ))}
                     </select>
                   </label>
-                  <label>Answer / Options
-                    <textarea value={formDetails} onChange={(e) => setFormDetails(e.target.value)} rows={4} placeholder="Add answer or question options..." />
+                  <label>Question type <span>*</span>
+                    <select value={formQuestionType} onChange={(e) => setFormQuestionType(e.target.value as 'MCQ' | 'SHORT_ANSWER')}>
+                      <option value="MCQ">Multiple choice (MCQ)</option>
+                      <option value="SHORT_ANSWER">Short answer</option>
+                    </select>
                   </label>
+                  <label>Difficulty <span>*</span>
+                    <select value={formDifficulty} onChange={(e) => setFormDifficulty(e.target.value as Difficulty)}>
+                      <option value="EASY">Easy</option>
+                      <option value="MEDIUM">Medium</option>
+                      <option value="HARD">Hard</option>
+                    </select>
+                  </label>
+                  {formQuestionType === 'MCQ' && (
+                    <label>Options (one per line, e.g. A: Option text) <span>*</span>
+                      <textarea value={formOptionsText} onChange={(e) => setFormOptionsText(e.target.value)} rows={4} placeholder={'A: First option\nB: Second option\nC: Third option\nD: Fourth option'} />
+                    </label>
+                  )}
+                  <label>Correct answer key <span>*</span>
+                    <input value={formAnswerKey} onChange={(e) => setFormAnswerKey(e.target.value)} placeholder="e.g. A" />
+                  </label>
+                  <label>Explanation <span>*</span>
+                    <textarea value={formExplanation} onChange={(e) => setFormExplanation(e.target.value)} rows={2} placeholder="Explain why this answer is correct..." />
+                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12, fontWeight: 600, color: '#405349' }}>
+                    <span>Concepts <span style={{ color: '#d45f55' }}>*</span> ({formSelectedConceptIds.length} selected)</span>
+                    {!formCourseId ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>Select a course first to load concepts.</small>
+                    ) : loadingConcepts ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>Loading concepts...</small>
+                    ) : courseConcepts.length === 0 ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>No concepts found for this course.</small>
+                    ) : (
+                      <div style={{ maxHeight: 130, overflowY: 'auto', border: '1px solid #e2e9e4', borderRadius: 9, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {courseConcepts.map((c) => (
+                          <label key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, fontWeight: 400, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              style={{ width: 'auto' }}
+                              checked={formSelectedConceptIds.includes(c.id)}
+                              onChange={() => setFormSelectedConceptIds((prev) => toggleIdInList(prev, c.id))}
+                            />
+                            <span>{c.code}: {c.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
 
               {modalType === 'RESOURCE' && (
                 <>
-                  <label>Resource type
-                    <select value={formCategory} onChange={(e) => setFormCategory(e.target.value)}>
-                      <option value="">Select type</option><option>Document</option><option>Video</option><option>Article</option><option>Presentation</option><option>External link</option>
+                  <label>Resource type <span>*</span>
+                    <select value={formResourceType} onChange={(e) => setFormResourceType(e.target.value as ResourceType)}>
+                      <option value="ARTICLE">Article</option>
+                      <option value="WORKED_EXAMPLE">Worked example</option>
+                      <option value="VIDEO_LINK">Video link</option>
+                      <option value="EXERCISE_SHEET">Exercise sheet</option>
                     </select>
                   </label>
-                  <label>Resource URL
-                    <input value={formDetails} onChange={(e) => setFormDetails(e.target.value)} placeholder="https://..." />
+                  <label>Resource URL or content <span>*</span>
+                    <input value={formResourceUrl} onChange={(e) => setFormResourceUrl(e.target.value)} placeholder="https://..." />
                   </label>
+                  <label>Language
+                    <input value={formLanguage} onChange={(e) => setFormLanguage(e.target.value)} placeholder="e.g. bn-en" />
+                  </label>
+                  <label>Course (optional, to tag concepts)
+                    <select
+                      value={formCourseId}
+                      onChange={(e) => {
+                        setFormCourseId(e.target.value)
+                        setFormSelectedConceptIds([])
+                        setCourseConcepts([])
+                        setLoadingConcepts(Boolean(e.target.value))
+                      }}
+                    >
+                      <option value="">No course selected</option>
+                      {courses.map((course) => (
+                        <option key={course.id} value={course.id}>{course.title}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {formCourseId && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12, fontWeight: 600, color: '#405349' }}>
+                      <span>Tag concepts ({formSelectedConceptIds.length} selected)</span>
+                      {loadingConcepts ? (
+                        <small style={{ color: '#85918a', fontWeight: 400 }}>Loading concepts...</small>
+                      ) : courseConcepts.length === 0 ? (
+                        <small style={{ color: '#85918a', fontWeight: 400 }}>No concepts found for this course.</small>
+                      ) : (
+                        <div style={{ maxHeight: 120, overflowY: 'auto', border: '1px solid #e2e9e4', borderRadius: 9, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {courseConcepts.map((c) => (
+                            <label key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, fontWeight: 400, cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                style={{ width: 'auto' }}
+                                checked={formSelectedConceptIds.includes(c.id)}
+                                onChange={() => setFormSelectedConceptIds((prev) => toggleIdInList(prev, c.id))}
+                              />
+                              <span>{c.code}: {c.title}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
 
-              {formError && <p className="studio-form-error">{formError}</p>}
+              {modalType === 'CONCEPT' && (
+                <>
+                  <label>Course <span>*</span>
+                    <select
+                      value={formCourseId}
+                      disabled={Boolean(editingId)}
+                      onChange={(e) => {
+                        setFormCourseId(e.target.value)
+                        setCourseConcepts([])
+                        setLoadingConcepts(Boolean(e.target.value))
+                      }}
+                    >
+                      <option value="">Select course</option>
+                      {courses.map((course) => (
+                        <option key={course.id} value={course.id}>{course.title}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Concept code <span>*</span>
+                    <input value={formConceptCode} onChange={(e) => setFormConceptCode(e.target.value)} placeholder="e.g. ALG-01" />
+                  </label>
+                  <label>Concept title <span>*</span>
+                    <input value={formConceptTitle} onChange={(e) => setFormConceptTitle(e.target.value)} placeholder="e.g. Linear Equations" />
+                  </label>
+                  <label>Description <span>*</span>
+                    <textarea value={formConceptDescription} onChange={(e) => setFormConceptDescription(e.target.value)} rows={3} placeholder="Describe the concept..." />
+                  </label>
+                  <label>Order index
+                    <input type="number" min={0} value={formConceptOrderIndex} onChange={(e) => setFormConceptOrderIndex(e.target.value)} placeholder="0" />
+                  </label>
+                  <label>Active
+                    <select value={formConceptIsActive ? 'true' : 'false'} onChange={(e) => setFormConceptIsActive(e.target.value === 'true')}>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12, fontWeight: 600, color: '#405349' }}>
+                    <span>Prerequisite concepts</span>
+                    {!formCourseId ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>Select a course first to load concepts.</small>
+                    ) : loadingConcepts ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>Loading concepts...</small>
+                    ) : courseConcepts.length === 0 ? (
+                      <small style={{ color: '#85918a', fontWeight: 400 }}>No concepts found for this course.</small>
+                    ) : (
+                      <div style={{ maxHeight: 130, overflowY: 'auto', border: '1px solid #e2e9e4', borderRadius: 9, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {courseConcepts
+                          .filter((c) => c.id !== editingId)
+                          .map((c) => (
+                            <label key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, fontWeight: 400, cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                style={{ width: 'auto' }}
+                                checked={formConceptPrerequisiteIds.includes(c.id)}
+                                onChange={() => setFormConceptPrerequisiteIds((prev) => toggleIdInList(prev, c.id))}
+                              />
+                              <span>{c.code}: {c.title}</span>
+                            </label>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {formError && <p className="studio-form-error" role="alert">{formError}</p>}
             </div>
 
             <div className="studio-modal-footer">
-              <button className="studio-cancel" onClick={closeModal}>Cancel</button>
-              <button className="studio-save-draft" onClick={() => saveContent('DRAFT')}>Save as Draft</button>
-              <button className="studio-publish" onClick={() => saveContent('PUBLISHED')}><Send size={15} /> Publish</button>
+              <button className="studio-cancel" disabled={saving} onClick={closeModal}>Cancel</button>
+              {modalType === 'RESOURCE' ? (
+                <button className="studio-publish" disabled={saving} onClick={() => void saveContent('DRAFT')}>
+                  <Send size={15} /> {saving ? 'Submitting...' : 'Submit for Review'}
+                </button>
+              ) : (
+                <>
+                  <button className="studio-save-draft" disabled={saving} onClick={() => void saveContent('DRAFT')}>
+                    {saving ? 'Saving...' : 'Save as Draft'}
+                  </button>
+                  <button className="studio-publish" disabled={saving} onClick={() => void saveContent('PUBLISHED')}>
+                    <Send size={15} /> {saving ? 'Publishing...' : 'Publish'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

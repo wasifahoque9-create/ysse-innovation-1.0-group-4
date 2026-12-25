@@ -42,6 +42,7 @@ function AssessmentSessionContent() {
   const [session, setSession] = useState<SessionDto | null>(null)
   const [question, setQuestion] = useState<DeliveredQuestionDto | null>(null)
   const [selectedOption, setSelectedOption] = useState<string>('')
+  const [answer, setAnswer] = useState<string>('')
   const [feedback, setFeedback] = useState<SubmitAnswerResponse | null>(null)
   const [results, setResults] = useState<SessionResultsDto | null>(null)
   const [loading, setLoading] = useState(true)
@@ -59,6 +60,7 @@ function AssessmentSessionContent() {
     const nextRes = await sessionsApi.nextQuestion(sessionId)
     setQuestion(nextRes.question)
     setSelectedOption('')
+    setAnswer('')
     setFeedback(null)
     questionStartRef.current = Date.now()
   }, [sessionId])
@@ -80,6 +82,8 @@ function AssessmentSessionContent() {
           const nextRes = await sessionsApi.nextQuestion(sessionId)
           if (active) {
             setQuestion(nextRes.question)
+            setSelectedOption('')
+            setAnswer('')
             questionStartRef.current = Date.now()
           }
         }
@@ -103,7 +107,9 @@ function AssessmentSessionContent() {
   }, [sessionId])
 
   const handleSubmitAnswer = async () => {
-    if (!question || !selectedOption || submitting) return
+    const answerValue =
+      question?.questionType === 'SHORT_ANSWER' ? answer : selectedOption
+    if (!question || !answerValue || submitting) return
 
     setSubmitting(true)
     setError('')
@@ -111,7 +117,7 @@ function AssessmentSessionContent() {
       const responseTimeMs = Math.max(0, Date.now() - questionStartRef.current)
       const res = await sessionsApi.submitAnswer(sessionId, {
         questionId: question.id,
-        selectedOption,
+        selectedOption: answerValue,
         responseTimeMs,
       })
 
@@ -256,10 +262,18 @@ function AssessmentSessionContent() {
                       <span
                         className={cn(
                           'font-semibold',
-                          a.isCorrect ? 'text-teal-700' : 'text-red-600',
+                          a.reviewStatus === 'PENDING'
+                            ? 'text-amber-700'
+                            : a.isCorrect
+                              ? 'text-teal-700'
+                              : 'text-red-600',
                         )}
                       >
-                        {a.isCorrect ? 'Correct' : 'Incorrect'}
+                        {a.reviewStatus === 'PENDING'
+                          ? 'Pending review'
+                          : a.isCorrect
+                            ? 'Correct'
+                            : 'Incorrect'}
                       </span>
                     </div>
                     <p className="text-sm font-medium text-slate-900">
@@ -321,45 +335,68 @@ function AssessmentSessionContent() {
               role="radiogroup"
               aria-label="Answer options"
             >
-              {question.options.map((opt) => {
-                const isSelected = selectedOption === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    disabled={Boolean(feedback) || submitting}
-                    onClick={() => setSelectedOption(opt.id)}
-                    className={cn(
-                      'flex w-full items-center gap-3.5 rounded-xl border p-4 text-left text-sm transition-all',
-                      isSelected
-                        ? 'border-blue-700 bg-blue-50/70 font-medium text-slate-950 ring-1 ring-blue-700/20'
-                        : 'border-stone-200 bg-[#faf9f6] hover:border-stone-300 hover:bg-white',
-                      (feedback || submitting) &&
-                        'cursor-not-allowed opacity-85',
-                    )}
-                  >
-                    <span
+              {question.questionType === 'MCQ' ? (
+                question.options.map((opt) => {
+                  const isSelected = selectedOption === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={Boolean(feedback) || submitting}
+                      onClick={() => {
+                        setSelectedOption(opt.id)
+                        setAnswer('')
+                      }}
                       className={cn(
-                        'flex size-7 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-bold',
+                        'flex w-full items-center gap-3.5 rounded-xl border p-4 text-left text-sm transition-all',
                         isSelected
-                          ? 'border-blue-700 bg-blue-700 text-white'
-                          : 'border-stone-300 bg-white text-slate-700',
+                          ? 'border-blue-700 bg-blue-50/70 font-medium text-slate-950 ring-1 ring-blue-700/20'
+                          : 'border-stone-200 bg-[#faf9f6] hover:border-stone-300 hover:bg-white',
+                        (feedback || submitting) &&
+                          'cursor-not-allowed opacity-85',
                       )}
                     >
-                      {opt.id}
-                    </span>
-                    <span className="leading-snug">{opt.text}</span>
-                  </button>
-                )
-              })}
+                      <span
+                        className={cn(
+                          'flex size-7 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-bold',
+                          isSelected
+                            ? 'border-blue-700 bg-blue-700 text-white'
+                            : 'border-stone-300 bg-white text-slate-700',
+                        )}
+                      >
+                        {opt.id}
+                      </span>
+                      <span className="leading-snug">{opt.text}</span>
+                    </button>
+                  )
+                })
+              ) : (
+                <textarea
+                  className="w-full rounded-xl border border-stone-200 p-4 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-85 disabled:cursor-not-allowed"
+                  value={answer}
+                  onChange={(e) => {
+                    setAnswer(e.target.value)
+                    setSelectedOption('')
+                  }}
+                  placeholder="Write your answer..."
+                  rows={4}
+                  disabled={Boolean(feedback) || submitting}
+                />
+              )}
             </div>
 
             {!feedback ? (
               <Button
                 type="button"
-                disabled={!selectedOption || submitting}
+                disabled={
+                  !(
+                    question?.questionType === 'SHORT_ANSWER'
+                      ? answer
+                      : selectedOption
+                  ) || submitting
+                }
                 onClick={handleSubmitAnswer}
                 className="h-11 w-full rounded-lg bg-slate-900 text-sm font-medium text-white hover:bg-blue-700"
               >
@@ -370,26 +407,42 @@ function AssessmentSessionContent() {
                 role="status"
                 className={cn(
                   'space-y-4 rounded-xl border p-5',
-                  feedback.isCorrect
-                    ? 'border-teal-200 bg-teal-50/60'
-                    : 'border-red-200 bg-red-50/60',
+                  feedback.reviewStatus === 'PENDING'
+                    ? 'border-amber-200 bg-amber-50/60'
+                    : feedback.isCorrect
+                      ? 'border-teal-200 bg-teal-50/60'
+                      : 'border-red-200 bg-red-50/60',
                 )}
               >
                 <div className="flex items-center gap-2">
-                  {feedback.isCorrect ? (
-                    <CheckCircle2 className="size-5 text-teal-700" />
+                  {feedback.reviewStatus === 'PENDING' ? (
+                    <>
+                      <span className="size-5 text-amber-700">⏳</span>
+                      <strong className="text-sm font-semibold text-slate-900">
+                        Pending review
+                      </strong>
+                    </>
+                  ) : feedback.isCorrect ? (
+                    <>
+                      <CheckCircle2 className="size-5 text-teal-700" />
+                      <strong className="text-sm font-semibold text-slate-900">
+                        Correct answer
+                      </strong>
+                    </>
                   ) : (
-                    <XCircle className="size-5 text-red-600" />
+                    <>
+                      <XCircle className="size-5 text-red-600" />
+                      <strong className="text-sm font-semibold text-slate-900">
+                        Incorrect answer
+                      </strong>
+                    </>
                   )}
-                  <strong className="text-sm font-semibold text-slate-900">
-                    {feedback.isCorrect
-                      ? 'Correct answer'
-                      : 'Incorrect answer'}
-                  </strong>
                 </div>
 
                 <p className="text-xs leading-relaxed text-slate-700">
-                  {feedback.explanation}
+                  {feedback.reviewStatus === 'PENDING'
+                    ? 'Your short answer has been recorded and is awaiting manual review by a teacher.'
+                    : feedback.explanation}
                 </p>
 
                 {feedback.masteryUpdates.length > 0 && (

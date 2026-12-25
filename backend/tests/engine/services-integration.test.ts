@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 describe("mastery.service (canonical src/engine/)", () => {
-  it("returns default BKT prior for unassessed concept and persisted values for assessed concept", async () => {
+  it("returns 0 mastery for unassessed concept and persisted values for assessed concept", async () => {
     mockPrisma.course.findFirst.mockResolvedValue({ id: COURSE_ID });
     mockPrisma.concept.findMany.mockResolvedValue([
       { id: CONCEPT_1, courseId: COURSE_ID, code: "LIN-1", title: "Basics", orderIndex: 0 },
@@ -85,7 +85,7 @@ describe("mastery.service (canonical src/engine/)", () => {
     });
     expect(result[1]).toMatchObject({
       conceptId: CONCEPT_2,
-      pKnown: DEFAULT_BKT_PARAMS.probMastery,
+      pKnown: 0,
       attemptCount: 0,
       confidenceStatus: "NOT_ASSESSED",
       isInsufficientEvidence: true,
@@ -122,7 +122,7 @@ describe("recommendations.service (canonical src/engine/)", () => {
     expect(recs).toHaveLength(1);
     expect(recs[0]?.concept.id).toBe(CONCEPT_2);
     expect(recs[0]?.resource.id).toBe(RESOURCE_1);
-    expect(recs[0]?.reason).toMatch(/not a confirmed weakness/i);
+    expect(recs[0]?.reason).toMatch(/not (?:treated as )?a confirmed weakness/i);
   });
 
   it("returns empty array when no approved resources exist", async () => {

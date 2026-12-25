@@ -14,6 +14,7 @@ import {
   GraduationCap,
   Library,
   LogOut,
+  Route as RouteIcon,
   Sparkles,
   Target,
   TrendingUp,
@@ -78,6 +79,7 @@ function StudentDashboard() {
   const [starting, setStarting] = useState(false)
   const [feedback, setFeedback] = useState<{
     correct: boolean
+    reviewStatus: "PENDING" | "CORRECT" | "INCORRECT"
     explanation: string
     progress: string
   } | null>(null)
@@ -118,7 +120,10 @@ function StudentDashboard() {
   }, [])
 
   useEffect(() => {
-    void load()
+    const timer = window.setTimeout(() => {
+      void load()
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [load])
 
   const assessed = useMemo(
@@ -161,7 +166,7 @@ function StudentDashboard() {
       const next = await sessionsApi.nextQuestion(created.session.id)
 
       setQuestion(next.question)
-      setQuestionStartedAt(Date.now())
+      setQuestionStartedAt(new Date().getTime())
       setActive('Assessments')
 
       document.getElementById('assessments')?.scrollIntoView({
@@ -192,6 +197,7 @@ function StudentDashboard() {
 
       setFeedback({
         correct: response.isCorrect,
+        reviewStatus: response.reviewStatus,
         explanation: response.explanation,
         progress: `${response.progress.attemptedCount} / ${response.progress.maxItems}`,
       })
@@ -237,6 +243,7 @@ function StudentDashboard() {
     { label: 'My Learning', icon: <BookOpen size={17} />, href: '#learning' },
     { label: 'Assessments', icon: <Target size={17} />, href: '#assessments' },
     { label: 'My Progress', icon: <TrendingUp size={17} />, href: '#progress' },
+    { label: 'Learning Path', icon: <RouteIcon size={17} />, href: '/dashboard/learning-path' },
     { label: 'Recommendations', icon: <Sparkles size={17} />, href: '#recommendations' },
     { label: 'Settings', icon: <Settings size={17} />, href: '/dashboard/settings' },
   ]
@@ -534,9 +541,30 @@ function StudentDashboard() {
                     )}
 
                     {feedback && (
-                      <div className={`lx-feedback ${feedback.correct ? 'correct' : 'incorrect'}`}>
-                        {feedback.correct ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
-                        <span>{feedback.explanation || (feedback.correct ? 'Correct answer.' : 'Answer recorded.')}</span>
+                      <div
+                        className={`lx-feedback ${
+                          feedback.reviewStatus === 'PENDING'
+                            ? 'pending'
+                            : feedback.correct
+                              ? 'correct'
+                              : 'incorrect'
+                        }`}
+                      >
+                        {feedback.reviewStatus === 'PENDING' ? (
+                          <span className="size-17 text-amber-700">⏳</span>
+                        ) : feedback.correct ? (
+                          <CheckCircle2 size={17} />
+                        ) : (
+                          <XCircle size={17} />
+                        )}
+                        <span>
+                          {feedback.reviewStatus === 'PENDING'
+                            ? 'Answer recorded — pending teacher review.'
+                            : feedback.explanation ||
+                              (feedback.correct
+                                ? 'Correct answer.'
+                                : 'Answer recorded.')}
+                        </span>
                       </div>
                     )}
 

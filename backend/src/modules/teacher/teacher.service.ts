@@ -75,6 +75,72 @@ export const getTeacherCourseOverview = async () => {
   };
 };
 
+export const createTeacherResource = async (
+  actorId: string,
+  input: {
+    title: string;
+    description: string | null;
+    resourceType: "ARTICLE" | "WORKED_EXAMPLE" | "VIDEO_LINK" | "EXERCISE_SHEET";
+    contentOrUrl: string;
+    language: string;
+    conceptIds: string[];
+  },
+) => {
+  if (input.conceptIds.length > 0) {
+    const concepts = await prisma.concept.findMany({
+      where: { id: { in: input.conceptIds } },
+      select: { id: true },
+    });
+    if (concepts.length !== input.conceptIds.length) {
+      throw new AppError(400, "One or more concept IDs are invalid", [
+        { field: "conceptIds", message: "Invalid concept ID" },
+      ]);
+    }
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.learningResource.create({
+      data: {
+        title: input.title,
+        description: input.description,
+        resourceType: input.resourceType,
+        contentOrUrl: input.contentOrUrl,
+        language: input.language,
+        reviewStatus: "PENDING",
+      },
+      select: { id: true },
+    });
+
+    if (input.conceptIds.length > 0) {
+      await tx.resourceConcept.createMany({
+        data: input.conceptIds.map((conceptId) => ({
+          resourceId: created.id,
+          conceptId,
+        })),
+      });
+    }
+
+    await tx.auditEvent.create({
+      data: {
+        actorId,
+        action: "RESOURCE_SUBMITTED",
+        targetType: "LearningResource",
+        targetId: created.id,
+      },
+    });
+
+    const resource = await tx.learningResource.findUnique({
+      where: { id: created.id },
+      select: RESOURCE_SELECT,
+    });
+
+    return {
+      ...resource!,
+      concepts: resource!.concepts.map((c) => c.concept),
+    };
+  });
+};
+
 export const listPendingResources = async () => {
   const rows = await prisma.learningResource.findMany({
     where: { reviewStatus: "PENDING" },

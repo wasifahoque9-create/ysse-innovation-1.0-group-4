@@ -9,6 +9,7 @@ export interface CourseDto {
   subject: string;
   curriculum: string;
   language: string;
+  isPublished: boolean;
 }
 
 export interface ConceptDto {
@@ -34,6 +35,7 @@ export const listPublishedCourses = async (): Promise<CourseDto[]> => {
       subject: true,
       curriculum: true,
       language: true,
+      isPublished: true,
     },
   });
 };
@@ -51,6 +53,7 @@ export const getPublishedCourseById = async (
       subject: true,
       curriculum: true,
       language: true,
+      isPublished: true,
     },
   });
 

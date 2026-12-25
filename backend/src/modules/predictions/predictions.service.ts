@@ -43,6 +43,7 @@ export const getStudentPerformancePrediction = async (
       attempts: {
         select: {
           isCorrect: true,
+          reviewStatus: true,
         },
       },
     },
@@ -50,12 +51,17 @@ export const getStudentPerformancePrediction = async (
 
   // Only include completed sessions that have at least 1 graded attempt
   const validSessions = completedSessions.filter(
-    (s) => s.attempts.length > 0 && s.completedAt !== null,
+    (s) =>
+      s.completedAt !== null &&
+      s.attempts.some((a) => a.reviewStatus !== "PENDING"),
   );
 
   const history = validSessions.map((s) => {
-    const correctCount = s.attempts.filter((a) => a.isCorrect).length;
-    const maxScore = s.assessment.maxItems;
+    const gradedAttempts = s.attempts.filter(
+      (a) => a.reviewStatus !== "PENDING",
+    );
+    const correctCount = gradedAttempts.filter((a) => a.isCorrect).length;
+    const maxScore = gradedAttempts.length;
     return {
       assessmentId: s.assessment.id,
       sessionId: s.id,

@@ -1,6 +1,15 @@
 import type { ConfidenceStatus, ResourceType } from "@prisma/client";
 import { prisma } from "../../db";
-import { DEFAULT_BKT_PARAMS } from "../../engine";
+import {
+  DEFAULT_BKT_PARAMS,
+  detectKnowledgeGaps,
+  generateLearningPath,
+  initializeBKTKnowledge,
+  matchLearningResources,
+  type LearningPathStep,
+  type LearningResource,
+  type StudentKnowledge,
+} from "../../engine";
 import { AppError } from "../../utils/AppError";
 
 export interface RecommendationDto {
@@ -26,10 +35,26 @@ export interface RecommendationDto {
   reason: string;
 }
 
-export const getStudentRecommendations = async (
+const mapResourceTypeToEngine = (
+  resourceType: ResourceType,
+): LearningResource["type"] => {
+  switch (resourceType) {
+    case "VIDEO_LINK":
+      return "VIDEO";
+    case "EXERCISE_SHEET":
+      return "EXERCISE";
+    case "WORKED_EXAMPLE":
+      return "PDF";
+    case "ARTICLE":
+    default:
+      return "ARTICLE";
+  }
+};
+
+const loadConceptAndMasteryContext = async (
   userId: string,
   courseId?: string,
-): Promise<RecommendationDto[]> => {
+) => {
   if (courseId) {
     const course = await prisma.course.findFirst({
       where: { id: courseId, isPublished: true },
@@ -40,7 +65,7 @@ export const getStudentRecommendations = async (
     }
   }
 
-  const [concepts, masteryRows, approvedResources] = await Promise.all([
+  const [concepts, masteryRows] = await Promise.all([
     prisma.concept.findMany({
       where: {
         isActive: true,
@@ -54,6 +79,9 @@ export const getStudentRecommendations = async (
         code: true,
         title: true,
         orderIndex: true,
+        prerequisites: {
+          select: { prerequisiteConceptId: true },
+        },
       },
     }),
     prisma.studentMastery.findMany({
@@ -68,6 +96,70 @@ export const getStudentRecommendations = async (
         confidenceStatus: true,
       },
     }),
+  ]);
+
+  const activeConceptIds = new Set(concepts.map((c) => c.id));
+  const engineConcepts = concepts.map((c) => ({
+    id: c.id,
+    name: c.title,
+    prerequisiteIds: (c.prerequisites ?? [])
+      .map((p) => p.prerequisiteConceptId)
+      .filter((pid) => activeConceptIds.has(pid)),
+  }));
+
+  const masteryMap = new Map(masteryRows.map((m) => [m.conceptId, m]));
+
+  const knowledgeStates: StudentKnowledge[] = concepts.map((c) => {
+    const m = masteryMap.get(c.id);
+    return initializeBKTKnowledge({
+      studentId: userId,
+      conceptId: c.id,
+      previousKnowledge: m
+        ? {
+            studentId: userId,
+            conceptId: c.id,
+            bktModel: {
+              ...DEFAULT_BKT_PARAMS,
+              probMastery: m.pKnown,
+            },
+            totalAttempts: m.attemptCount,
+            correctAttempts: 0,
+            updatedAt: new Date(),
+          }
+        : undefined,
+    });
+  });
+
+  const knowledgeGaps = detectKnowledgeGaps(
+    knowledgeStates,
+    concepts.map((c) => c.id),
+  );
+
+  const learningPath: LearningPathStep[] =
+    concepts.length > 0
+      ? generateLearningPath({
+          concepts: engineConcepts,
+          knowledgeGaps,
+        })
+      : [];
+
+  return { concepts, masteryMap, engineConcepts, knowledgeGaps, learningPath };
+};
+
+export const getStudentLearningPath = async (
+  userId: string,
+  courseId?: string,
+): Promise<LearningPathStep[]> => {
+  const { learningPath } = await loadConceptAndMasteryContext(userId, courseId);
+  return learningPath;
+};
+
+export const getStudentRecommendations = async (
+  userId: string,
+  courseId?: string,
+): Promise<RecommendationDto[]> => {
+  const [context, approvedResources] = await Promise.all([
+    loadConceptAndMasteryContext(userId, courseId),
     prisma.learningResource.findMany({
       where: {
         reviewStatus: "APPROVED",
@@ -97,61 +189,52 @@ export const getStudentRecommendations = async (
     }),
   ]);
 
+  const { concepts, masteryMap, knowledgeGaps, learningPath } = context;
   if (approvedResources.length === 0 || concepts.length === 0) {
     return [];
   }
 
-  const masteryMap = new Map(masteryRows.map((m) => [m.conceptId, m]));
+  const conceptById = new Map(concepts.map((c) => [c.id, c]));
+  const resourceById = new Map(approvedResources.map((r) => [r.id, r]));
 
-  // Deterministic ordering: lower estimated mastery first, then curriculum orderIndex
-  const orderedConcepts = [...concepts]
-    .map((c) => {
-      const m = masteryMap.get(c.id);
-      return {
-        ...c,
-        pKnown: m?.pKnown ?? DEFAULT_BKT_PARAMS.probMastery,
-        attemptCount: m?.attemptCount ?? 0,
-        confidenceStatus: (m?.confidenceStatus ??
-          "NOT_ASSESSED") as ConfidenceStatus,
-      };
-    })
-    .sort((a, b) => {
-      if (Math.abs(a.pKnown - b.pKnown) > 1e-9) {
-        return a.pKnown - b.pKnown;
-      }
-      if (a.orderIndex !== b.orderIndex) {
-        return a.orderIndex - b.orderIndex;
-      }
-      return a.id.localeCompare(b.id);
-    });
+  const engineResources: LearningResource[] = approvedResources.map((r) => ({
+    id: r.id,
+    title: r.title,
+    conceptIds: r.concepts.map((rc) => rc.conceptId),
+    type: mapResourceTypeToEngine(r.resourceType),
+    difficulty: "MEDIUM",
+    url: r.contentOrUrl,
+  }));
 
-  const seenResourceIds = new Set<string>();
+  const matched = matchLearningResources({
+    studentId: userId,
+    knowledgeGaps,
+    resources: engineResources,
+    learningPath,
+  });
+
   const recommendations: RecommendationDto[] = [];
+  const seenResourceIds = new Set<string>();
+  for (const rec of matched) {
+    const concept = conceptById.get(rec.conceptId);
+    if (!concept) continue;
 
-  for (const concept of orderedConcepts) {
-    const matching = approvedResources.filter(
-      (r) =>
-        !seenResourceIds.has(r.id) &&
-        r.concepts.some((rc) => rc.conceptId === concept.id),
-    );
-
-    for (const r of matching) {
-      seenResourceIds.add(r.id);
-
-      const reason =
-        concept.attemptCount < 3
-          ? `Learning support for ${concept.code} (${concept.title}): current status is ${concept.confidenceStatus} (${concept.attemptCount} attempt(s)); not a confirmed weakness.`
-          : `Recommended for ${concept.code} (${concept.title}) based on current mastery estimate (${(concept.pKnown * 100).toFixed(0)}%, ${concept.confidenceStatus}).`;
+    const m = masteryMap.get(concept.id);
+    for (const resourceId of rec.resourceIds) {
+      if (seenResourceIds.has(resourceId)) continue;
+      const resource = resourceById.get(resourceId);
+      if (!resource) continue;
+      seenResourceIds.add(resourceId);
 
       recommendations.push({
         resource: {
-          id: r.id,
-          title: r.title,
-          description: r.description,
-          resourceType: r.resourceType,
-          contentOrUrl: r.contentOrUrl,
-          language: r.language,
-          reviewedAt: r.reviewedAt,
+          id: resource.id,
+          title: resource.title,
+          description: resource.description,
+          resourceType: resource.resourceType,
+          contentOrUrl: resource.contentOrUrl,
+          language: resource.language,
+          reviewedAt: resource.reviewedAt,
         },
         concept: {
           id: concept.id,
@@ -159,11 +242,12 @@ export const getStudentRecommendations = async (
           code: concept.code,
           title: concept.title,
           orderIndex: concept.orderIndex,
-          pKnown: concept.pKnown,
-          attemptCount: concept.attemptCount,
-          confidenceStatus: concept.confidenceStatus,
+          pKnown: m?.pKnown ?? 0,
+          attemptCount: m?.attemptCount ?? 0,
+          confidenceStatus: (m?.confidenceStatus ??
+            "NOT_ASSESSED") as ConfidenceStatus,
         },
-        reason,
+        reason: rec.reason,
       });
     }
   }
