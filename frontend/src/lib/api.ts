@@ -38,6 +38,7 @@ export interface CourseDto {
   subject: string;
   curriculum: string;
   language: string;
+  isPublished: boolean;
 }
 
 export interface ConceptDto {
@@ -92,6 +93,7 @@ export interface SubmitAnswerResponse {
   questionId: string;
   attemptOrder: number;
   isCorrect: boolean;
+  reviewStatus: "PENDING" | "CORRECT" | "INCORRECT";
   explanation: string;
   responseTimeMs: number | null;
   submittedAt: string;
@@ -140,6 +142,7 @@ export interface SessionResultsDto {
     difficulty: Difficulty;
     submittedAnswer: { selectedOption?: string };
     isCorrect: boolean;
+    reviewStatus: "PENDING" | "CORRECT" | "INCORRECT";
     explanation: string;
     responseTimeMs: number | null;
     submittedAt: string;
@@ -180,6 +183,14 @@ export interface RecommendationDto {
     attemptCount: number;
     confidenceStatus: ConfidenceStatus;
   };
+  reason: string;
+}
+
+export interface LearningPathStepDto {
+  conceptId: string;
+  order: number;
+  prerequisiteIds: string[];
+  masteryProbability: number | null;
   reason: string;
 }
 
@@ -250,6 +261,69 @@ export interface TeacherOverviewDto {
   resourceReviewCounts: Record<string, number>;
 }
 
+export interface TeacherCourseDto {
+  id: string;
+  title: string;
+  description: string | null;
+  classLevel: string;
+  subject: string;
+  curriculum: string;
+  language: string;
+  isPublished: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: {
+    concepts: number;
+    questions: number;
+    assessments: number;
+  };
+}
+
+export interface TeacherQuestionDto {
+  id: string;
+  courseId: string;
+  questionType: "MCQ" | "SHORT_ANSWER";
+  difficulty: Difficulty;
+  stem: string;
+  options: Array<{ id: string; text: string }>;
+  answerKey: string;
+  explanation: string;
+  status: "DRAFT" | "ACTIVE" | "RETIRED";
+  irtA: number;
+  irtB: number;
+  parameterSource: string;
+  createdAt: string;
+  updatedAt: string;
+  concepts: Array<{ id: string; conceptId: string; weight: number }>;
+}
+
+export interface TeacherAssessmentDto {
+  id: string;
+  courseId: string;
+  title: string;
+  description: string | null;
+  type: AssessmentType;
+  maxItems: number;
+  isPublished: boolean;
+  createdAt: string;
+  updatedAt: string;
+  questions: Array<{ id: string; questionId: string; orderIndex: number }>;
+  concepts: Array<{ id: string; conceptId: string }>;
+}
+
+export interface TeacherConceptDto {
+  id: string;
+  courseId: string;
+  code: string;
+  title: string;
+  description: string;
+  learningObjective: string | null;
+  orderIndex: number;
+  isActive: boolean;
+  prerequisiteConceptIds: string[];
+  createdAt: string;
+}
+
 export const authApi = {
   register: (body: { name: string; email: string; password: string }) =>
     apiRequest<{ user: UserDto; token: string }>("/auth/register", {
@@ -264,6 +338,11 @@ export const authApi = {
       auth: false,
     }),
   me: () => apiRequest<{ user: UserDto }>("/auth/me"),
+  updateProfile: (body: { name?: string; email?: string }) =>
+    apiRequest<{ user: UserDto }>("/auth/me", {
+      method: "PATCH",
+      body,
+    }),
 };
 
 export const coursesApi = {
@@ -330,6 +409,11 @@ export const recommendationsApi = {
     apiRequest<{ recommendations: RecommendationDto[] }>("/recommendations", {
       query: { courseId },
     }),
+  learningPath: (courseId?: string) =>
+    apiRequest<{ learningPath: LearningPathStepDto[] }>(
+      "/recommendations/learning-path",
+      { query: { courseId } },
+    ),
 };
 
 export const resourcesApi = {
@@ -351,6 +435,146 @@ export const predictionsApi = {
 
 export const teacherApi = {
   overview: () => apiRequest<TeacherOverviewDto>("/teacher/overview"),
+  listCourses: () =>
+    apiRequest<{ courses: TeacherCourseDto[] }>("/teacher/courses"),
+  createCourse: (body: {
+    title: string;
+    description?: string | null;
+    classLevel: string;
+    subject: string;
+    curriculum?: string | null;
+    language?: string | null;
+    isPublished?: boolean;
+  }) =>
+    apiRequest<{ course: TeacherCourseDto }>("/teacher/courses", {
+      method: "POST",
+      body,
+    }),
+  updateCourse: (
+    courseId: string,
+    body: {
+      title?: string;
+      description?: string | null;
+      classLevel?: string;
+      subject?: string;
+      curriculum?: string | null;
+      language?: string | null;
+      isPublished?: boolean;
+    },
+  ) =>
+    apiRequest<{ course: TeacherCourseDto }>(`/teacher/courses/${courseId}`, {
+      method: "PATCH",
+      body,
+    }),
+  deleteCourse: (courseId: string) =>
+    apiRequest<void>(`/teacher/courses/${courseId}`, { method: "DELETE" }),
+  listCourseConcepts: (courseId: string) =>
+    apiRequest<{ concepts: TeacherConceptDto[] }>(
+      `/teacher/courses/${courseId}/concepts`,
+    ),
+  listQuestions: (filters?: {
+    courseId?: string;
+    conceptId?: string;
+    difficulty?: string;
+    status?: string;
+  }) =>
+    apiRequest<{ questions: TeacherQuestionDto[] }>("/teacher/questions", {
+      query: filters,
+    }),
+  createQuestion: (
+    courseId: string,
+    body: {
+      questionType: "MCQ" | "SHORT_ANSWER";
+      difficulty: Difficulty;
+      stem: string;
+      options: Array<{ id: string; text: string }>;
+      answerKey: string;
+      explanation: string;
+      status?: "DRAFT" | "ACTIVE" | "RETIRED";
+      conceptIds: string[];
+    },
+  ) =>
+    apiRequest<{ question: TeacherQuestionDto }>(
+      `/teacher/courses/${courseId}/questions`,
+      { method: "POST", body },
+    ),
+  updateQuestion: (
+    questionId: string,
+    body: {
+      questionType?: "MCQ" | "SHORT_ANSWER";
+      difficulty?: Difficulty;
+      stem?: string;
+      options?: Array<{ id: string; text: string }>;
+      answerKey?: string;
+      explanation?: string;
+      status?: "DRAFT" | "ACTIVE" | "RETIRED";
+      conceptIds?: string[];
+    },
+  ) =>
+    apiRequest<{ question: TeacherQuestionDto }>(
+      `/teacher/questions/${questionId}`,
+      { method: "PATCH", body },
+    ),
+  setQuestionStatus: (
+    questionId: string,
+    status: "DRAFT" | "ACTIVE" | "RETIRED",
+  ) =>
+    apiRequest<{ question: TeacherQuestionDto }>(
+      `/teacher/questions/${questionId}/status`,
+      { method: "PATCH", body: { status } },
+    ),
+  deleteQuestion: (questionId: string) =>
+    apiRequest<void>(`/teacher/questions/${questionId}`, { method: "DELETE" }),
+  listAssessments: () =>
+    apiRequest<{ assessments: TeacherAssessmentDto[] }>("/teacher/assessments"),
+  createAssessment: (
+    courseId: string,
+    body: {
+      title: string;
+      description?: string | null;
+      type: AssessmentType;
+      maxItems: number;
+      questionIds: string[];
+      conceptIds?: string[];
+      isPublished?: boolean;
+    },
+  ) =>
+    apiRequest<{ assessment: TeacherAssessmentDto }>(
+      `/teacher/courses/${courseId}/assessments`,
+      { method: "POST", body },
+    ),
+  updateAssessment: (
+    assessmentId: string,
+    body: {
+      title?: string;
+      description?: string | null;
+      type?: AssessmentType;
+      maxItems?: number;
+      questionIds?: string[];
+      conceptIds?: string[];
+      isPublished?: boolean;
+    },
+  ) =>
+    apiRequest<{ assessment: TeacherAssessmentDto }>(
+      `/teacher/assessments/${assessmentId}`,
+      { method: "PATCH", body },
+    ),
+  deleteAssessment: (assessmentId: string) =>
+    apiRequest<void>(`/teacher/assessments/${assessmentId}`, {
+      method: "DELETE",
+    }),
+  createResource: (body: {
+    title: string;
+    description?: string | null;
+    resourceType: ResourceType;
+    contentOrUrl: string;
+    language?: string;
+    conceptIds?: string[];
+  }) =>
+    apiRequest<{ resource: TeacherResourceDto }>("/teacher/resources", {
+      method: "POST",
+      body,
+    }),
   pendingResources: () =>
     apiRequest<{ resources: TeacherResourceDto[] }>(
       "/teacher/resources/pending",
@@ -368,5 +592,42 @@ export const teacherApi = {
     apiRequest<{ resource: TeacherResourceDto }>(
       `/teacher/resources/${resourceId}/reject`,
       { method: "PATCH", body: { reason } },
+    ),
+  createConcept: (courseId: string, body: {
+    code: string;
+    title: string;
+    description: string;
+    learningObjective?: string | null;
+    orderIndex?: number;
+    priorityWeight?: number;
+    isActive?: boolean;
+  }) =>
+    apiRequest<{ concept: TeacherConceptDto }>(
+      `/teacher/courses/${courseId}/concepts`,
+      { method: "POST", body },
+    ),
+  updateConcept: (conceptId: string, body: {
+    code?: string;
+    title?: string;
+    description?: string;
+    learningObjective?: string | null;
+    orderIndex?: number;
+    priorityWeight?: number;
+    isActive?: boolean;
+  }) =>
+    apiRequest<{ concept: TeacherConceptDto }>(
+      `/teacher/concepts/${conceptId}`,
+      { method: "PATCH", body },
+    ),
+  deleteConcept: (conceptId: string) =>
+    apiRequest<void>(`/teacher/concepts/${conceptId}`, {
+      method: "DELETE",
+    }),
+  setConceptPrerequisites: (conceptId: string, body: {
+    prerequisiteConceptIds: string[];
+  }) =>
+    apiRequest<{ concept: TeacherConceptDto }>(
+      `/teacher/concepts/${conceptId}/prerequisites`,
+      { method: "PUT", body },
     ),
 };

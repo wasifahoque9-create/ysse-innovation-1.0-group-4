@@ -1,5 +1,5 @@
 import { prisma } from "../../db";
-import { predictPerformanceBaseline } from "../../intelligence/predictionBaseline";
+import { predictPerformance, type PerformanceObservation } from "../../engine";
 import { AppError } from "../../utils/AppError";
 
 export const getStudentPerformancePrediction = async (
@@ -43,6 +43,7 @@ export const getStudentPerformancePrediction = async (
       attempts: {
         select: {
           isCorrect: true,
+          reviewStatus: true,
         },
       },
     },
@@ -50,12 +51,17 @@ export const getStudentPerformancePrediction = async (
 
   // Only include completed sessions that have at least 1 graded attempt
   const validSessions = completedSessions.filter(
-    (s) => s.attempts.length > 0 && s.completedAt !== null,
+    (s) =>
+      s.completedAt !== null &&
+      s.attempts.some((a) => a.reviewStatus !== "PENDING"),
   );
 
   const history = validSessions.map((s) => {
-    const correctCount = s.attempts.filter((a) => a.isCorrect).length;
-    const maxScore = s.assessment.maxItems;
+    const gradedAttempts = s.attempts.filter(
+      (a) => a.reviewStatus !== "PENDING",
+    );
+    const correctCount = gradedAttempts.filter((a) => a.isCorrect).length;
+    const maxScore = gradedAttempts.length;
     return {
       assessmentId: s.assessment.id,
       sessionId: s.id,
@@ -68,17 +74,42 @@ export const getStudentPerformancePrediction = async (
     };
   });
 
-  const baseline = predictPerformanceBaseline(
-    history.map((h) => ({
-      assessmentId: h.assessmentId,
-      score: h.score,
-      maxScore: h.maxScore,
-      completedAt: h.completedAt,
-    })),
-  );
+  const observations: PerformanceObservation[] = history.map((h) => ({
+    score: Math.min(1, Math.max(0, h.score / h.maxScore)),
+    difficulty: "MEDIUM",
+    observedAt: h.completedAt,
+  }));
+
+  const prediction = predictPerformance({
+    studentId: userId,
+    observations,
+    preferredMethod: "WEIGHTED_AVERAGE",
+  });
+
+  const evidenceStatus =
+    prediction.sampleSize === 0
+      ? "NOT_ASSESSED"
+      : !prediction.isDataSufficient
+        ? "INSUFFICIENT_DATA"
+        : "PROVISIONAL";
+
+  const predictedNormalizedScore =
+    prediction.predictedScore !== null
+      ? Number(prediction.predictedScore.toFixed(4))
+      : null;
+
+  const predictedPercentage =
+    prediction.predictedScore !== null
+      ? Number((prediction.predictedScore * 100).toFixed(2))
+      : null;
 
   return {
-    ...baseline,
+    evidenceStatus,
+    recordCount: prediction.sampleSize,
+    predictedNormalizedScore,
+    predictedPercentage,
+    method: "weighted_historical_performance",
+    disclaimer: prediction.reliabilityReason,
     history,
   };
 };

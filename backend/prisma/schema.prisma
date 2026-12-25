@@ -79,6 +79,7 @@ model User {
   masteryRecords    StudentMastery[]
   taughtClasses     TeacherClass[]      @relation("TeacherToClass")
   enrollments       Enrollment[]
+  ownedCourses      Course[]            @relation("CourseOwner")
   reviewedResources LearningResource[]  @relation("ResourceReviewer")
   auditEvents       AuditEvent[]        @relation("AuditActor")
 
@@ -141,6 +142,8 @@ model Course {
   curriculum  String   @default("NCTB")
   language    String   @default("bn-en")
   isPublished Boolean  @default(false) @map("is_published")
+  ownerId     String?  @map("owner_id") @db.Uuid
+  owner       User?    @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -165,12 +168,13 @@ model Concept {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  course         Course                @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  prerequisites  ConceptPrerequisite[] @relation("ConceptHasPrerequisite")
-  requiredBy     ConceptPrerequisite[] @relation("PrerequisiteForConcept")
+  course         Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  prerequisites  ConceptPrerequisite[]    @relation("ConceptHasPrerequisite")
+  requiredBy     ConceptPrerequisite[]    @relation("PrerequisiteForConcept")
   questions      QuestionConcept[]
   masteryRecords StudentMastery[]
   resources      ResourceConcept[]
+  assessmentConcepts AssessmentConcept[]
 
   @@unique([courseId, code])
   @@index([courseId, orderIndex])
@@ -211,6 +215,7 @@ model Question {
   concepts         QuestionConcept[]
   attempts         Attempt[]
   activeInSessions AssessmentSession[] @relation("SessionCurrentQuestion")
+  assessmentQuestions AssessmentQuestion[]
 
   @@index([courseId, status, difficulty])
   @@map("questions")
@@ -241,11 +246,42 @@ model Assessment {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  course   Course              @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  sessions AssessmentSession[]
+  course           Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sessions         AssessmentSession[]
+  assessmentQuestions AssessmentQuestion[]
+  assessmentConcepts AssessmentConcept[]
 
   @@index([courseId, type, isPublished])
   @@map("assessments")
+}
+
+model AssessmentQuestion {
+  id           String   @id @default(uuid()) @db.Uuid
+  assessmentId String   @map("assessment_id") @db.Uuid
+  questionId   String   @map("question_id") @db.Uuid
+  orderIndex   Int      @default(0) @map("order_index")
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  question   Question   @relation(fields: [questionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([assessmentId, questionId])
+  @@index([assessmentId])
+  @@index([questionId])
+  @@map("assessment_questions")
+}
+
+model AssessmentConcept {
+  id           String   @id @default(uuid()) @db.Uuid
+  assessmentId String   @map("assessment_id") @db.Uuid
+  conceptId    String   @map("concept_id") @db.Uuid
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  concept    Concept    @relation(fields: [conceptId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([assessmentId, conceptId])
+  @@index([assessmentId])
+  @@index([conceptId])
+  @@map("assessment_concepts")
 }
 
 model AssessmentSession {
@@ -270,15 +306,16 @@ model AssessmentSession {
 }
 
 model Attempt {
-  id              String   @id @default(uuid()) @db.Uuid
-  sessionId       String   @map("session_id") @db.Uuid
-  userId          String   @map("user_id") @db.Uuid
-  questionId      String   @map("question_id") @db.Uuid
-  attemptOrder    Int      @map("attempt_order")
-  submittedAnswer Json     @map("submitted_answer")
-  isCorrect       Boolean  @map("is_correct")
-  responseTimeMs  Int?     @map("response_time_ms")
-  submittedAt     DateTime @default(now()) @map("submitted_at")
+  id              String               @id @default(uuid()) @db.Uuid
+  sessionId       String               @map("session_id") @db.Uuid
+  userId          String               @map("user_id") @db.Uuid
+  questionId      String               @map("question_id") @db.Uuid
+  attemptOrder    Int                  @map("attempt_order")
+  submittedAnswer Json                 @map("submitted_answer")
+  isCorrect       Boolean              @map("is_correct")
+  reviewStatus    AttemptReviewStatus  @default(PENDING) @map("review_status")
+  responseTimeMs  Int?                 @map("response_time_ms")
+  submittedAt     DateTime             @default(now()) @map("submitted_at")
 
   session  AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   user     User              @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -288,6 +325,12 @@ model Attempt {
   @@unique([sessionId, attemptOrder])
   @@index([userId, submittedAt])
   @@map("attempts")
+}
+
+enum AttemptReviewStatus {
+  PENDING
+  CORRECT
+  INCORRECT
 }
 
 model StudentMastery {

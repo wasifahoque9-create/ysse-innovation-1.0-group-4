@@ -44,7 +44,10 @@ export default function RootLayout({
       lang="en"
       className={`${plusJakarta.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-screen flex flex-col bg-background text-foreground selection:bg-teal-200 selection:text-teal-950">
+      <body
+        suppressHydrationWarning
+        className="min-h-screen flex flex-col bg-background text-foreground selection:bg-teal-200 selection:text-teal-950"
+      >
         <AuthProvider>
           <ConditionalSiteLayout>
             {children}

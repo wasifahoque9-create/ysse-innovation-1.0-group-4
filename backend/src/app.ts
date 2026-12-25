@@ -19,6 +19,10 @@ import { recommendationsRoute } from "./modules/recommendations/recommendations.
 import { resourcesRoute } from "./modules/resources/resources.route";
 import { sessionsRoute } from "./modules/sessions/sessions.route";
 import { teacherRoute } from "./modules/teacher/teacher.route";
+import { teacherCoursesRoute } from "./modules/courses/teacher-courses.route";
+import { conceptsRoute } from "./modules/concepts/concepts.route";
+import { questionsRoute } from "./modules/questions/questions.route";
+import { teacherAssessmentsRoute } from "./modules/assessments/teacher-assessments.route";
 
 const app: Application = express();
 
@@ -61,6 +65,10 @@ app.use("/api/v1/mastery", masteryRoute);
 app.use("/api/v1/recommendations", recommendationsRoute);
 app.use("/api/v1/resources", resourcesRoute);
 app.use("/api/v1/teacher", teacherRoute);
+app.use("/api/v1/teacher/courses", teacherCoursesRoute);
+app.use("/api/v1/teacher", conceptsRoute);
+app.use("/api/v1/teacher", questionsRoute);
+app.use("/api/v1/teacher", teacherAssessmentsRoute);
 app.use("/api/v1/predictions", predictionsRoute);
 
 app.get("/", (_req: Request, res: Response) => {

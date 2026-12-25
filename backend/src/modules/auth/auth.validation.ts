@@ -96,3 +96,40 @@ export const validateLoginBody = (body: unknown): LoginBody => {
 
   return { email, password };
 };
+
+export const validateUpdateProfileBody = (body: unknown) => {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new AppError(400, "Validation Error", [
+      { field: "body", message: "Request body must be a JSON object" },
+    ]);
+  }
+
+  const data = body as Record<string, unknown>;
+  const errors: ValidationErrorItem[] = [];
+
+  const name = data.name;
+  if (name !== undefined) {
+    if (typeof name !== "string" || name.trim().length < 2) {
+      errors.push({
+        field: "name",
+        message: "Name must be at least 2 characters",
+      });
+    }
+  }
+
+  const email = data.email;
+  if (email !== undefined) {
+    if (typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
+      errors.push({ field: "email", message: "Valid email is required" });
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new AppError(400, "Validation Error", errors);
+  }
+
+  return {
+    name: typeof name === "string" ? name.trim() : undefined,
+    email: typeof email === "string" ? email.trim().toLowerCase() : undefined,
+  };
+};

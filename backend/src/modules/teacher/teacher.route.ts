@@ -2,6 +2,7 @@ import { Router } from "express";
 import auth from "../../middleware/auth.middleware";
 import {
   approveTeacherResource,
+  createTeacherResourceHandler,
   getOverview,
   getPendingResources,
   getResourceDetails,
@@ -11,6 +12,7 @@ import {
 const router = Router();
 
 router.get("/overview", auth("TEACHER"), getOverview);
+router.post("/resources", auth("TEACHER"), createTeacherResourceHandler);
 router.get("/resources/pending", auth("TEACHER"), getPendingResources);
 router.get("/resources/:resourceId", auth("TEACHER"), getResourceDetails);
 router.patch(

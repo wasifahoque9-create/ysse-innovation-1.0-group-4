@@ -103,3 +103,40 @@ export const getCurrentUserProfile = async (userId: string) => {
 
   return user;
 };
+
+export const updateUserProfile = async (
+  userId: string,
+  body: { name?: string; email?: string },
+) => {
+  const existing = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, isActive: true },
+  });
+
+  if (!existing || !existing.isActive) {
+    throw new AppError(401, "Unauthorized access");
+  }
+
+  // If email is being changed, check it's not already taken
+  if (body.email !== undefined && body.email !== existing.email) {
+    const emailTaken = await prisma.user.findUnique({
+      where: { email: body.email },
+      select: { id: true },
+    });
+    if (emailTaken) {
+      throw new AppError(409, "Email already registered");
+    }
+  }
+
+  const data: Record<string, unknown> = {};
+  if (body.name !== undefined) data.name = body.name;
+  if (body.email !== undefined) data.email = body.email;
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data,
+    select: SAFE_USER_SELECT,
+  });
+
+  return user;
+};

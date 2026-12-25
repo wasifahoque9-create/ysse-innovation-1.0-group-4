@@ -4,7 +4,6 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import {
-  ArrowRight,
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
@@ -462,7 +461,7 @@ export default function HomePage() {
       </section>
 
       {/* Image-only animation */}
-      <style jsx>{`
+      <style>{`
         .hero-image {
           animation: learnx-float 5s ease-in-out infinite;
           transform-origin: center center;
