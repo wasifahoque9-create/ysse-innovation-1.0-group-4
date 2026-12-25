@@ -1,8 +1,12 @@
-import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
-import express, { type Application, type Request, type Response } from "express";
+import express, {
+  type Application,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import config from "./config";
-import { auth } from "./lib/auth";
+import { getBetterAuthBundle } from "./lib/auth";
 import errorMiddleware from "./middleware/error.middleware";
 import { AppError } from "./utils/AppError";
 import { assessmentsRoute } from "./modules/assessments/assessments.route";
@@ -33,7 +37,17 @@ app.use(
   }),
 );
 
-app.all("/api/auth/*splat", toNodeHandler(auth));
+app.all(
+  "/api/auth/*splat",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { handler } = await getBetterAuthBundle();
+      await handler(req, res);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

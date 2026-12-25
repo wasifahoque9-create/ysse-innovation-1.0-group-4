@@ -6,8 +6,10 @@ const main = async () => {
   validateRequiredConfig();
   await connectDB();
 
-  const server = app.listen(config.port, () => {
-    console.log(`LearnX Intelligence server listening on port ${config.port}`);
+  const server = app.listen(config.port, "0.0.0.0", () => {
+    console.log(
+      `LearnX Intelligence server listening on http://0.0.0.0:${config.port}`,
+    );
   });
 
   const shutdown = async () => {

@@ -1,6 +1,6 @@
 import { apiRequest } from "./api-client";
 
-export type UserRole = "STUDENT" | "TEACHER" | "ADMIN";
+export type UserRole = "STUDENT" | "TEACHER";
 export type Difficulty = "EASY" | "MEDIUM" | "HARD";
 export type AssessmentType = "DIAGNOSTIC" | "PRACTICE";
 export type SessionStatus = "ACTIVE" | "COMPLETED" | "ABANDONED";

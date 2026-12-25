@@ -35,7 +35,7 @@ Error responses:
 ## 2. Authentication
 
 ### `POST /api/v1/auth/register`
-- **Auth**: Public (creates `STUDENT` accounts only; sending `TEACHER` or `ADMIN` returns `403`)
+- **Auth**: Public (creates `STUDENT` or `TEACHER` accounts; defaults to `STUDENT`; other roles return `403`)
 - **Body**: `{ "name": "Student Name", "email": "student@example.com", "password": "Password123!" }` (`password >= 8` chars)
 - **Response (`201`)**: `{ "success": true, "message": "Student registered successfully", "data": { "user": { ... }, "token": "<jwt>" } }`
 
@@ -46,7 +46,7 @@ Error responses:
 - **Errors**: `401 Invalid email or password` (generic for unknown email, inactive account, or wrong password)
 
 ### `GET /api/v1/auth/me`
-- **Auth**: Bearer JWT (`STUDENT` | `TEACHER` | `ADMIN`)
+- **Auth**: Bearer JWT (`STUDENT` | `TEACHER`)
 - **Response (`200`)**: `{ "success": true, "data": { "user": { "id", "name", "email", "role", "isActive", "createdAt", "updatedAt" } } }`
 
 ---
@@ -111,11 +111,11 @@ Error responses:
 - **Response (`200`)**: `{ "success": true, "data": { "recommendations": [{ "resource", "concept", "reason" }] } }`
 
 ### `GET /api/v1/resources?courseId=<uuid>&conceptId=<uuid>`
-- **Auth**: Bearer JWT (`STUDENT` | `TEACHER` | `ADMIN`)
+- **Auth**: Bearer JWT (`STUDENT` | `TEACHER`)
 - **Behavior**: Returns `APPROVED` resources only (`PENDING`/`REJECTED` excluded).
 
 ### `GET /api/v1/resources/:resourceId`
-- **Auth**: Bearer JWT (`STUDENT` | `TEACHER` | `ADMIN`)
+- **Auth**: Bearer JWT (`STUDENT` | `TEACHER`)
 - **Behavior**: Returns a single `APPROVED` resource (`404` otherwise).
 
 ### `GET /api/v1/predictions/performance?courseId=<uuid>`
@@ -126,7 +126,7 @@ Error responses:
 
 ## 6. Teacher Moderation
 
-All endpoints require Bearer JWT with role `TEACHER` or `ADMIN`.
+All endpoints require Bearer JWT with role `TEACHER`.
 
 - `GET /api/v1/teacher/overview` — published courses, active concept/question counts, and resource review counts.
 - `GET /api/v1/teacher/resources/pending` — pending resources with mapped concepts.

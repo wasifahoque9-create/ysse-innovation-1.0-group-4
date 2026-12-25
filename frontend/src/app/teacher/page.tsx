@@ -107,7 +107,7 @@ function TeacherDashboard() {
   }, [])
 
   useEffect(() => {
-    if (user && (user.role === 'TEACHER' || user.role === 'ADMIN')) {
+    if (user && user.role === 'TEACHER') {
       void load()
     }
   }, [user, load])
@@ -723,5 +723,5 @@ function EmptyState({ title, text }: { title: string; text: string }) {
 }
 
 export default function TeacherDashboardPage() {
-  return <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']}><TeacherDashboard /></ProtectedRoute>
+  return <ProtectedRoute allowedRoles={['TEACHER']}><TeacherDashboard /></ProtectedRoute>
 }
